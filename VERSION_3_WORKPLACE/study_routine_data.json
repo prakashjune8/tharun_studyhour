@@ -203,5 +203,6 @@
   "selected_exam_subject": "Mathematics",
   "schedule_start_time": "19:00",
   "sound_preset": "char_naruto",
-  "last_saved": "2026-10-19T18:47:02.312349"
+  "last_saved": "2026-10-19T18:47:02.312349",
+  "ui_scale_pct": 100
 }
