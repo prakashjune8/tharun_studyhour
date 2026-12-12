@@ -66,9 +66,9 @@
   ],
   "theme": "leaf_village",
   "last_naruto_theme_index": 5,
-  "tharun_level": 1,
+  "tharun_level": 3,
   "selected_language": "English (Language)",
-  "habit_streak": 4,
+  "habit_streak": 5,
   "study_history": {
     "2026-10-08": {
       "total_minutes": 60,
@@ -189,6 +189,23 @@
           "notes": "Mastered Cube roots estimation and prime factor grouping.",
           "tags": [
             "[🔢 Solved Problems]"
+          ]
+        }
+      ]
+    },
+    "2026-12-12": {
+      "total_minutes": 45,
+      "completed_slots": 1,
+      "feynman_notes": [
+        {
+          "time": "06:49 PM",
+          "subject": "Mathematics",
+          "slot_title": "Maths Sprint (15m)",
+          "duration_mins": 45,
+          "mastery": "100%",
+          "notes": "Completed focused study sprint.",
+          "tags": [
+            "[Focused Sprint]"
           ]
         }
       ]

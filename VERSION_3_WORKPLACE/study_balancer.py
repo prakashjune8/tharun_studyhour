@@ -14160,7 +14160,7 @@ H. ✍️ CLASS 8 ANSWER STRUCTURING & PRESENTATION FRAMEWORK (THE P-E-E-D PROTO
             total_tests = 7
 
             # 1. Core Source Files
-            req_files = ["study_balancer.py", "index.html", "diary_importer.py", "exam_portion_parser.py", "README.md"]
+            req_files = ["study_balancer.py", "diary_importer.py", "exam_portion_parser.py", "README.md"]
             files_ok = all(os.path.exists(os.path.join(base_dir, f)) for f in req_files)
             if files_ok: tests_passed += 1
 

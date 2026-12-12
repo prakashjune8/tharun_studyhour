@@ -96,8 +96,8 @@
       }
     ]
   },
-  "total_variance_records": 3,
-  "total_extensions_recorded": 2,
+  "total_variance_records": 6,
+  "total_extensions_recorded": 5,
   "cumulative_extra_minutes": 25,
   "total_surplus_events": 1,
   "cumulative_saved_minutes": 183,
@@ -375,5 +375,34 @@
       ]
     }
   },
-  "bedtime_rollovers": []
+  "bedtime_rollovers": [],
+  "extension_events": [
+    {
+      "timestamp": "2026-12-12T18:48:35",
+      "date": "2026-12-12",
+      "subject": "Mathematics",
+      "slot_title": "Maths Sprint (15m)",
+      "extra_mins": 10,
+      "reason": "Focus timer +10m extension",
+      "cascade_tier": "Tier 1 (Break Buffer Compressed to 5m)"
+    },
+    {
+      "timestamp": "2026-12-12T18:48:37",
+      "date": "2026-12-12",
+      "subject": "Mathematics",
+      "slot_title": "Maths Sprint (15m)",
+      "extra_mins": 15,
+      "reason": "Focus timer +15m extension",
+      "cascade_tier": "Tier 2 (Secondary Reading Slot Trimmed; Maths Preserved)"
+    },
+    {
+      "timestamp": "2026-12-12T18:48:39",
+      "date": "2026-12-12",
+      "subject": "Mathematics",
+      "slot_title": "Maths Sprint (15m)",
+      "extra_mins": 5,
+      "reason": "Focus timer +5m extension",
+      "cascade_tier": "Tier 1 (Break Buffer Compressed to 5m)"
+    }
+  ]
 }
