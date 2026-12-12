@@ -3291,6 +3291,11 @@ class DesktopApp:
                         bbox2 = cv.bbox("all")
                         if bbox2:
                             cv.configure(scrollregion=bbox2)
+                            # Prevent black-screen gap if content shrank below current scroll offset
+                            cv_h = cv.winfo_height()
+                            content_h = max(0, bbox2[3] - bbox2[1])
+                            if cv_h > 10 and (content_h <= cv_h or cv.yview()[0] > 0.0 and cv.yview()[1] >= 1.0):
+                                cv.yview_moveto(0.0)
                 except Exception:
                     pass
 
@@ -9878,6 +9883,16 @@ class DesktopApp:
         self.portions_scrollbar = self.portions_sb_canvas
 
         self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
 
     def _update_term_selector_options(self):
         terms_map = self.portions_data.get("terms", {}) if self.portions_data else {}
@@ -9918,6 +9933,16 @@ class DesktopApp:
                 self.lbl_portion_header_title.config(text=f"📜 {self.portions_data.get('examination', new_term).upper()}")
             self.rebuild_portion_filter_buttons()
             self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
             self.update_portion_progress_bar()
 
     def open_add_custom_exam_modal(self, on_created_callback=None):
@@ -10018,6 +10043,16 @@ class DesktopApp:
                 self.lbl_portion_header_title.config(text=f"📜 {self.portions_data['examination'].upper()}")
             self.rebuild_portion_filter_buttons()
             self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
             self.update_portion_progress_bar()
 
             win.destroy()
@@ -10075,6 +10110,16 @@ class DesktopApp:
                     highlightbackground="#334155"
                 )
         self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
 
     def get_portions_subject_list(self):
         if self.portions_data:
@@ -10539,6 +10584,16 @@ class DesktopApp:
             self.portion_progress = {}
             self.save_portion_progress()
             self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
             messagebox.showinfo("Reset Complete", "Portion checklist reset to 0%.")
 
     def copy_full_portions_summary(self):
@@ -10925,6 +10980,16 @@ class DesktopApp:
                 self.lbl_portion_header_title.config(text=f"📜 {self.portions_data.get('examination', target_term).upper()}")
             self.rebuild_portion_filter_buttons()
             self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
             self.update_portion_progress_bar()
 
             win.destroy()
@@ -13282,6 +13347,16 @@ H. ✍️ CLASS 8 ANSWER STRUCTURING & PRESENTATION FRAMEWORK (THE P-E-E-D PROTO
         self.render_timetable_cards()
         self.render_diary_table()
         self.render_portion_cards()
+        # Immediately recompute scrollregion & reset scroll to top-left so single-subject view never shows blank canvas below
+        try:
+            self.portions_inner.update_idletasks()
+            bbox = self.portions_canvas.bbox("all")
+            if bbox:
+                self.portions_canvas.configure(scrollregion=bbox)
+            self.portions_canvas.yview_moveto(0.0)
+            self.portions_canvas.xview_moveto(0.0)
+        except Exception:
+            pass
         self.render_gravity_list()
         if hasattr(self, "audit_tree"):
             self.render_audit_tab_content()
