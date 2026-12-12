@@ -21,6 +21,103 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = _SafeStream()
 
+# ============================================================================
+# V4 GLOBAL SKILL: Crash Recovery & Plain-English Diagnostics (logs/ outside _MEIPASS)
+# ============================================================================
+def _v4_get_logs_dir():
+    base = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
+    logs_dir = os.path.join(base, "logs")
+    try:
+        os.makedirs(logs_dir, exist_ok=True)
+        return logs_dir
+    except OSError:
+        fb = os.path.join(os.path.expanduser("~"), "ScholasticPulse_V4_Logs")
+        os.makedirs(fb, exist_ok=True)
+        return fb
+
+def _v4_log_diagnostic(what_failed, reason, what_to_check, exc_info=None, level="ERROR"):
+    import traceback as _tb
+    from datetime import datetime as _dt
+    try:
+        log_path = os.path.join(_v4_get_logs_dir(), f"scholasticpulse_v4_{_dt.now().strftime('%Y-%m-%d')}.log")
+        ts = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write("=" * 74 + "\n")
+            f.write(f"[{ts}] [{level}] {what_failed}\n")
+            f.write(f"Why it happened : {reason}\n")
+            f.write(f"What to check   : {what_to_check}\n")
+            if exc_info:
+                f.write("".join(_tb.format_exception(*exc_info)))
+            f.write("=" * 74 + "\n\n")
+        return log_path
+    except Exception:
+        return ""
+
+def _v4_install_crash_hooks():
+    _orig = sys.excepthook
+    def _sys_hook(exc_type, exc_val, exc_tb):
+        _v4_log_diagnostic(
+            "Unhandled Desktop Application Error",
+            str(exc_val),
+            "Check this log file and restart ScholasticPulse V4. Your V3 baseline and JSON records remain safe.",
+            exc_info=(exc_type, exc_val, exc_tb),
+            level="CRITICAL",
+        )
+        if _orig:
+            try:
+                _orig(exc_type, exc_val, exc_tb)
+            except Exception:
+                pass
+    sys.excepthook = _sys_hook
+    import threading as _th
+    if hasattr(_th, "excepthook"):
+        def _th_hook(args):
+            _v4_log_diagnostic(
+                f"Background Worker Error ({getattr(args.thread, 'name', 'worker')})",
+                str(args.exc_value),
+                "Retry the operation. If offline, offline fallbacks remain active.",
+                exc_info=(args.exc_type, args.exc_value, args.exc_traceback),
+                level="ERROR",
+            )
+        _th.excepthook = _th_hook
+
+def _v4_atomic_json_save(filepath, payload):
+    tmp = f"{filepath}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2, ensure_ascii=False)
+    os.replace(tmp, filepath)
+
+def _v4_enable_dpi_awareness():
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes as _ct
+        try:
+            _ct.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            _ct.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+def _v4_get_work_area(root):
+    """Return usable screen work area (left, top, width, height) excluding Windows taskbar."""
+    if sys.platform == "win32":
+        try:
+            import ctypes as _ct
+            class _RECT(_ct.Structure):
+                _fields_ = [("left", _ct.c_long), ("top", _ct.c_long), ("right", _ct.c_long), ("bottom", _ct.c_long)]
+            rect = _RECT()
+            if _ct.windll.user32.SystemParametersInfoW(48, 0, _ct.byref(rect), 0):
+                w = max(800, rect.right - rect.left)
+                h = max(600, rect.bottom - rect.top)
+                return rect.left, rect.top, w, h
+        except Exception:
+            pass
+    return 0, 0, max(800, root.winfo_screenwidth()), max(600, root.winfo_screenheight() - 48)
+
+_v4_enable_dpi_awareness()
+_v4_install_crash_hooks()
+
 import re
 import json
 import math
@@ -2442,9 +2539,19 @@ def get_contrast_fg(hex_color):
 class DesktopApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("ScholasticPulse - Tharun's Habit & Time Management Architect (Class 8)")
-        self.root.geometry("1440x920")
-        self.root.minsize(1280, 850)
+        self.root.title("ScholasticPulse V4 (Test Subject) - Tharun's Habit & Time Management Architect (Class 8)")
+        # V4 Global Skills: Crash Hook + Resolution Adaptation + Zen Mode + Transactional Undo/Redo
+        self.root.report_callback_exception = self._v4_tk_exception_handler
+        self._v4_zen_mode = False
+        self._v4_undo_stack = []
+        self._v4_redo_stack = []
+        self._v4_restoring_snapshot = False
+        self._v4_last_saved_sig = None
+        self.display_scale_mode = "auto"
+        self._v4_active_breakpoint = None
+        self._v4_resize_after_id = None
+        self._v4_base_tk_scaling = float(self.root.tk.call("tk", "scaling"))
+        self._v4_fit_window_to_resolution()
 
         # Apply Windows 11 Immersive Dark Mode to Native Window Title Bar
         if sys.platform == "win32":
@@ -2507,7 +2614,15 @@ class DesktopApp:
 
         self.setup_ui()
         self.apply_theme()
+        self._v4_bind_global_shortcuts()
+        self._v4_apply_display_scale_mode(self.display_scale_mode, save=False)
+        self._v4_install_universal_scrollbars()
+        self.root.bind("<Configure>", self._v4_on_window_configure)
         self.save_data()
+        # Capture clean initial baseline after startup save so Undo starts at depth 0
+        self._v4_undo_stack.clear()
+        self._v4_redo_stack.clear()
+        self._v4_update_undo_button()
 
         if self.all_schedule_slots:
             self.select_timer_slot(self.get_initial_timer_slot_index())
@@ -2606,6 +2721,7 @@ class DesktopApp:
                     self.pre_exam_duration_days = data.get("pre_exam_duration_days", 21)
                     self.selected_exam_subject = data.get("selected_exam_subject", "Mathematics")
                     self.schedule_start_time = data.get("schedule_start_time", "19:00")
+                    self.display_scale_mode = data.get("display_scale_mode", "auto")
                     self.sound_preset = data.get("sound_preset", "naruto_all")
                     if self.sound_preset == "naruto_voice" or self.sound_preset not in SOUND_PRESET_DISPLAY:
                         self.sound_preset = "naruto_all"
@@ -2640,9 +2756,10 @@ class DesktopApp:
 
     def save_diary_data(self):
         try:
-            with open(DIARY_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.diary_data, f, indent=2, ensure_ascii=False)
+            self._v4_push_undo_snapshot("Diary Change")
+            _v4_atomic_json_save(DIARY_FILE, self.diary_data)
         except Exception as e:
+            _v4_log_diagnostic("Saving Diary JSON", str(e), f"Verify {DIARY_FILE} is not locked.", exc_info=sys.exc_info())
             messagebox.showerror("Diary Save Error", f"Could not save diary data: {e}")
 
     def save_data(self):
@@ -2663,14 +2780,692 @@ class DesktopApp:
                 "pre_exam_duration_days": getattr(self, "pre_exam_duration_days", 21),
                 "selected_exam_subject": self.selected_exam_subject,
                 "schedule_start_time": self.schedule_start_time,
+                "display_scale_mode": getattr(self, "display_scale_mode", "auto"),
                 "sound_preset": getattr(self, "sound_preset_var", tk.StringVar(value=getattr(self, "sound_preset", "naruto_all"))).get() if hasattr(self, "sound_preset_var") else getattr(self, "sound_preset", "naruto_all"),
                 "last_saved": datetime.now().isoformat()
             }
-            with open(DATA_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            _v4_atomic_json_save(DATA_FILE, data)
             self.save_diary_data()
         except Exception as e:
+            _v4_log_diagnostic("Saving Routine JSON", str(e), f"Verify write permissions for {DATA_FILE}.", exc_info=sys.exc_info())
             messagebox.showerror("Save Error", f"Could not save data: {e}")
+
+    # ========================================================================
+    # V4 GLOBAL SKILLS: Crash Hook, Transactional Undo/Redo, Zen Mode, Voice
+    # ========================================================================
+    def _v4_tk_exception_handler(self, exc_type, exc_val, exc_tb):
+        log_path = _v4_log_diagnostic(
+            "UI Action Error",
+            str(exc_val),
+            "Inspect the plain-English log in logs/ and retry. Your study data is preserved.",
+            exc_info=(exc_type, exc_val, exc_tb),
+            level="ERROR",
+        )
+        try:
+            messagebox.showerror(
+                "ScholasticPulse V4 Diagnostics",
+                f"An action encountered an error:\n\n{exc_val}\n\nA plain-English report was saved to:\n{log_path}",
+            )
+        except Exception:
+            pass
+
+    def _v4_capture_state_snapshot(self):
+        return {
+            "diary_data": json.loads(json.dumps(getattr(self, "diary_data", {}))),
+            "current_level": getattr(self, "current_level", 2),
+            "active_diary_date": getattr(self, "active_diary_date", "2026-10-08"),
+            "habit_streak": getattr(self, "habit_streak", 1),
+            "study_history": json.loads(json.dumps(getattr(self, "study_history", {}))),
+        }
+
+    def _v4_push_undo_snapshot(self, label="Edit"):
+        if getattr(self, "_v4_restoring_snapshot", False):
+            return
+        try:
+            snap = self._v4_capture_state_snapshot()
+            sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
+            if sig == self._v4_last_saved_sig:
+                return
+            if self._v4_last_saved_sig is not None:
+                prev_snap = json.loads(self._v4_last_saved_sig)
+                self._v4_undo_stack.append({"label": label, "state": prev_snap})
+                if len(self._v4_undo_stack) > 25:
+                    self._v4_undo_stack.pop(0)
+                self._v4_redo_stack.clear()
+            self._v4_last_saved_sig = sig
+            self._v4_update_undo_button()
+        except Exception:
+            pass
+
+    def _v4_apply_snapshot(self, snap):
+        self._v4_restoring_snapshot = True
+        try:
+            self.diary_data = json.loads(json.dumps(snap["diary_data"]))
+            self.current_level = snap["current_level"]
+            self.active_diary_date = snap["active_diary_date"]
+            self.habit_streak = snap["habit_streak"]
+            self.study_history = json.loads(json.dumps(snap["study_history"]))
+            self._v4_last_saved_sig = json.dumps(snap, sort_keys=True, ensure_ascii=False)
+            _v4_atomic_json_save(DIARY_FILE, self.diary_data)
+            if hasattr(self, "regenerate_schedule"):
+                self.regenerate_schedule()
+            elif hasattr(self, "refresh_timetable"):
+                self.refresh_timetable()
+            if hasattr(self, "refresh_diary_tab"):
+                self.refresh_diary_tab()
+        finally:
+            self._v4_restoring_snapshot = False
+            self._v4_update_undo_button()
+
+    def _v4_undo_action(self, event=None):
+        if event is not None and self._v4_is_text_input_focused():
+            return
+        if not self._v4_undo_stack:
+            return
+        cur = self._v4_capture_state_snapshot()
+        self._v4_redo_stack.append({"label": "Redo", "state": cur})
+        entry = self._v4_undo_stack.pop()
+        self._v4_apply_snapshot(entry["state"])
+
+    def _v4_redo_action(self, event=None):
+        if event is not None and self._v4_is_text_input_focused():
+            return
+        if not self._v4_redo_stack:
+            return
+        cur = self._v4_capture_state_snapshot()
+        self._v4_undo_stack.append({"label": "Undo", "state": cur})
+        entry = self._v4_redo_stack.pop()
+        self._v4_apply_snapshot(entry["state"])
+
+    def _v4_is_text_input_focused(self):
+        try:
+            w = self.root.focus_get()
+            if w is None:
+                return False
+            return w.winfo_class() in ("Entry", "Text", "TEntry", "TCombobox", "Spinbox", "TSpinbox")
+        except Exception:
+            return False
+
+    def _v4_update_undo_button(self):
+        btn = getattr(self, "btn_v4_undo", None)
+        if not btn:
+            return
+        depth = len(self._v4_undo_stack)
+        try:
+            if depth > 0:
+                btn.configure(text=f"↶ Undo ({depth})", state=tk.NORMAL, fg="#f8fafc")
+            else:
+                btn.configure(text="↶ Undo", state=tk.DISABLED, fg="#64748b")
+        except Exception:
+            pass
+
+    def _v4_toggle_zen_mode(self, force_state=None):
+        target = (not self._v4_zen_mode) if force_state is None else bool(force_state)
+        if target == self._v4_zen_mode:
+            return
+        self._v4_zen_mode = target
+        if target:
+            if hasattr(self, "header_outer"):
+                self.header_outer.pack_forget()
+            if hasattr(self, "deck_container"):
+                self.deck_container.pack_forget()
+            if not hasattr(self, "btn_v4_exit_zen"):
+                self.btn_v4_exit_zen = tk.Button(
+                    self.root,
+                    text="✕ Exit Zen (Esc)",
+                    font=("Segoe UI", 9, "bold"),
+                    bg="#0f172a",
+                    fg="#fbbf24",
+                    activebackground="#f97316",
+                    activeforeground="#0f172a",
+                    bd=1,
+                    relief=tk.SOLID,
+                    padx=10,
+                    pady=3,
+                    cursor="hand2",
+                    command=lambda: self._v4_toggle_zen_mode(False),
+                )
+            self.btn_v4_exit_zen.place(relx=0.99, rely=0.012, anchor="ne")
+            self.btn_v4_exit_zen.lift()
+        else:
+            if hasattr(self, "btn_v4_exit_zen"):
+                self.btn_v4_exit_zen.place_forget()
+            if hasattr(self, "notebook"):
+                self.notebook.pack_forget()
+            if hasattr(self, "header_outer"):
+                self.header_outer.pack(fill=tk.X, side=tk.TOP, padx=14, pady=(8, 6))
+            if hasattr(self, "deck_container"):
+                self.deck_container.pack(fill=tk.X, padx=14, pady=(0, 6))
+            if hasattr(self, "notebook"):
+                self.notebook.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 10))
+
+    def _v4_open_logs_folder(self):
+        try:
+            os.startfile(_v4_get_logs_dir())
+        except Exception as exc:
+            messagebox.showinfo("Logs Folder", f"Logs directory: {_v4_get_logs_dir()}\n({exc})")
+
+    def _v4_play_character_matched_quote(self):
+        try:
+            manifest_path = self.get_audio_path("quotes_manifest.json") if hasattr(self, "get_audio_path") else ""
+            if not manifest_path or not os.path.exists(manifest_path):
+                return
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                quotes = json.load(f)
+            if not isinstance(quotes, list) or not quotes:
+                return
+            meta = NARUTO_METADATA.get(self.current_theme, {})
+            theme_key = (meta.get("name") or self.current_theme or "naruto").lower().split()[0]
+            matches = [q for q in quotes if theme_key in (q.get("character", "").lower())]
+            picked = random.choice(matches or quotes)
+            audio_file = picked.get("file")
+            if audio_file and hasattr(self, "play_shinobi_soundtrack"):
+                self.play_shinobi_soundtrack(audio_file)
+            if hasattr(self, "lbl_shinobi_quote") and picked.get("quote"):
+                self.lbl_shinobi_quote.configure(text=f'"{picked["quote"]}"')
+        except Exception as exc:
+            _v4_log_diagnostic("Character Voice Quote Playback", str(exc), "Verify assets/naruto_audio/quotes_manifest.json exists.", exc_info=sys.exc_info(), level="WARNING")
+
+    def _v4_bind_global_shortcuts(self):
+        def _on_escape(_e=None):
+            # Dismiss any open calendar popup or exit Zen Mode cleanly
+            for attr in ("_month_calendar_popup", "calendar_popup"):
+                pop = getattr(self, attr, None)
+                if pop is not None:
+                    try:
+                        if pop.winfo_exists():
+                            pop.destroy()
+                            return
+                    except Exception:
+                        pass
+            if self._v4_zen_mode:
+                self._v4_toggle_zen_mode(False)
+
+        self.root.bind_all("<Escape>", _on_escape)
+        self.root.bind_all("<F11>", lambda _e: self._v4_toggle_zen_mode())
+        self.root.bind_all("<Control-z>", self._v4_undo_action)
+        self.root.bind_all("<Control-Z>", self._v4_undo_action)
+        self.root.bind_all("<Control-y>", self._v4_redo_action)
+        self.root.bind_all("<Control-Y>", self._v4_redo_action)
+
+    # ========================================================================
+    # V4 GLOBAL SKILL: Resolution-Aware Display Adaptation & Responsive Scaling
+    # ========================================================================
+    def _v4_fit_window_to_resolution(self):
+        left, top, work_w, work_h = _v4_get_work_area(self.root)
+        win_w = min(1560, max(960, int(work_w * 0.95)))
+        win_h = min(980, max(620, int(work_h * 0.93)))
+        win_w = min(win_w, work_w)
+        win_h = min(win_h, work_h)
+        pos_x = left + max(0, (work_w - win_w) // 2)
+        pos_y = top + max(0, (work_h - win_h) // 2)
+        min_w = min(980, max(760, work_w - 40))
+        min_h = min(640, max(540, work_h - 40))
+        self.root.minsize(min_w, min_h)
+        self.root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+        self._v4_work_area = (work_w, work_h)
+        return win_w, win_h
+
+    def _v4_compute_breakpoint(self, width, height):
+        if width < 1280 or height < 760:
+            return "compact"
+        if width > 1600 and height >= 900:
+            return "large"
+        return "standard"
+
+    def _v4_apply_responsive_layout(self, width=None, height=None, force=False):
+        if width is None or height is None:
+            w = self.root.winfo_width()
+            h = self.root.winfo_height()
+            if w < 200 or h < 200:
+                _, _, work_w, work_h = _v4_get_work_area(self.root)
+                w, h = int(work_w * 0.95), int(work_h * 0.93)
+        else:
+            w, h = width, height
+
+        bp = self._v4_compute_breakpoint(w, h)
+        if not force and bp == self._v4_active_breakpoint:
+            return bp
+        self._v4_active_breakpoint = bp
+
+        presets = {
+            "compact":  {"hdr_h": 68, "deck_h": 140, "portrait": 92,  "title_sz": 11, "sub_sz": 7},
+            "standard": {"hdr_h": 84, "deck_h": 172, "portrait": 115, "title_sz": 13, "sub_sz": 8},
+            "large":    {"hdr_h": 92, "deck_h": 188, "portrait": 126, "title_sz": 14, "sub_sz": 9},
+        }
+        cfg = presets[bp]
+        try:
+            if hasattr(self, "header_outer"):
+                self.header_outer.configure(height=cfg["hdr_h"])
+            if hasattr(self, "deck_container"):
+                self.deck_container.configure(height=cfg["deck_h"])
+            if hasattr(self, "shinobi_banner_frame"):
+                self.shinobi_banner_frame.configure(height=cfg["deck_h"])
+            if hasattr(self, "lbl_title_prefix"):
+                self.lbl_title_prefix.configure(font=("Segoe UI", cfg["title_sz"], "bold"))
+            if hasattr(self, "lbl_title"):
+                self.lbl_title.configure(font=("Segoe UI", cfg["title_sz"], "bold"))
+            if hasattr(self, "lbl_subtitle"):
+                self.lbl_subtitle.configure(font=("Segoe UI", cfg["sub_sz"], "bold"))
+            if hasattr(self, "lbl_shinobi_icon") and hasattr(self, "get_naruto_image"):
+                p_sz = cfg["portrait"]
+                img = self.get_naruto_image(self.current_theme, size=(p_sz, p_sz))
+                if img:
+                    self.lbl_shinobi_icon.configure(image=img)
+                    self.lbl_shinobi_icon.image = img
+        except Exception as exc:
+            _v4_log_diagnostic("Responsive Layout Update", str(exc), "Try Fit Window to Screen from the Fit menu.", exc_info=sys.exc_info(), level="WARNING")
+        return bp
+
+    def _v4_on_window_configure(self, event):
+        if event.widget is not self.root:
+            return
+        if self._v4_resize_after_id is not None:
+            try:
+                self.root.after_cancel(self._v4_resize_after_id)
+            except Exception:
+                pass
+        w, h = event.width, event.height
+        self._v4_resize_after_id = self.root.after(160, lambda: self._v4_apply_responsive_layout(w, h))
+
+    def _v4_apply_display_scale_mode(self, mode="auto", save=True):
+        self.display_scale_mode = mode
+        scale_map = {"auto": 1.0, "compact": 0.90, "standard": 1.0, "comfortable": 1.10, "large": 1.20}
+        factor = scale_map.get(mode, 1.0)
+        try:
+            self.root.tk.call("tk", "scaling", round(self._v4_base_tk_scaling * factor, 3))
+        except Exception:
+            pass
+        if mode == "auto":
+            w, h = self._v4_fit_window_to_resolution()
+            self._v4_apply_responsive_layout(w, h, force=True)
+        else:
+            forced_bp = "compact" if mode == "compact" else ("large" if mode in ("comfortable", "large") else "standard")
+            self._v4_active_breakpoint = None
+            w = 1180 if forced_bp == "compact" else (1720 if forced_bp == "large" else 1400)
+            h = 720 if forced_bp == "compact" else (960 if forced_bp == "large" else 840)
+            self._v4_apply_responsive_layout(w, h, force=True)
+        btn = getattr(self, "btn_v4_fit", None)
+        if btn:
+            lbl_map = {"auto": "🖥 Auto", "compact": "🖥 90%", "standard": "🖥 100%", "comfortable": "🖥 110%", "large": "🖥 120%"}
+            btn.configure(text=lbl_map.get(mode, "🖥 Fit"))
+        if save:
+            self.save_data()
+
+    def _v4_show_display_fit_menu(self):
+        menu = tk.Menu(self.root, tearoff=0, bg="#0f172a", fg="#f8fafc", activebackground="#f59e0b", activeforeground="#0b111e", font=("Segoe UI", 9, "bold"))
+        _, _, ww, wh = _v4_get_work_area(self.root)
+        menu.add_command(label=f"Detected Work Area: {ww} × {wh}", state=tk.DISABLED)
+        menu.add_separator()
+        for key, title in [
+            ("auto", "Auto Fit (Match Screen Resolution)"),
+            ("compact", "Compact (90% — 1280×720 / 1366×768)"),
+            ("standard", "Standard (100% — 1440×900 / 1080p)"),
+            ("comfortable", "Comfortable (110% — Large Text)"),
+            ("large", "Large (120% — QHD / 4K Display)"),
+        ]:
+            prefix = "✓ " if self.display_scale_mode == key else "   "
+            menu.add_command(label=f"{prefix}{title}", command=lambda m=key: self._v4_apply_display_scale_mode(m, save=True))
+        menu.add_separator()
+        menu.add_command(label="⤢ Fit & Center Window Now", command=lambda: self._v4_apply_display_scale_mode("auto", save=True))
+        try:
+            bx = self.btn_v4_fit.winfo_rootx()
+            by = self.btn_v4_fit.winfo_rooty() + self.btn_v4_fit.winfo_height()
+            menu.tk_popup(bx, by)
+        finally:
+            menu.grab_release()
+
+    # ========================================================================
+    # V4 UNIVERSAL DUAL-AXIS SCROLLBARS (Vertical + Horizontal Everywhere)
+    # ========================================================================
+    def _v4_install_universal_scrollbars(self):
+        """Style high-contrast scrollbars, enhance every scrollable widget with V+H bars, and enable Wheel/Shift+Wheel."""
+        try:
+            style = ttk.Style(self.root)
+            style.configure(
+                "V4.Vertical.TScrollbar",
+                troughcolor="#0f172a",
+                background="#475569",
+                bordercolor="#1e293b",
+                arrowcolor="#f8fafc",
+                gripcount=0,
+                width=13,
+            )
+            style.map(
+                "V4.Vertical.TScrollbar",
+                background=[("active", "#f59e0b"), ("pressed", "#fb923c")],
+            )
+            style.configure(
+                "V4.Horizontal.TScrollbar",
+                troughcolor="#0f172a",
+                background="#475569",
+                bordercolor="#1e293b",
+                arrowcolor="#f8fafc",
+                gripcount=0,
+                width=13,
+            )
+            style.map(
+                "V4.Horizontal.TScrollbar",
+                background=[("active", "#f59e0b"), ("pressed", "#fb923c")],
+            )
+        except Exception:
+            pass
+
+        self._v4_enhance_scrollbars_in_tree(self.root)
+
+        # Re-scan automatically whenever user switches Notebook tabs or opens subviews/dialogs
+        if hasattr(self, "notebook"):
+            self.notebook.bind("<<NotebookTabChanged>>", lambda _e: self.root.after(120, lambda: self._v4_enhance_scrollbars_in_tree(self.root)), add="+")
+        self.root.bind_all("<Map>", self._v4_on_map_enhance_scrollbars, add="+")
+
+        # Global smooth MouseWheel (vertical) + Shift+MouseWheel (horizontal) targeting hovered scrollable widget
+        self.root.bind_all("<MouseWheel>", self._v4_on_mousewheel, add="+")
+        self.root.bind_all("<Shift-MouseWheel>", self._v4_on_shift_mousewheel, add="+")
+
+    def _v4_on_map_enhance_scrollbars(self, event):
+        try:
+            w = event.widget
+            if w.winfo_class() in ("Canvas", "Treeview", "Text", "Toplevel"):
+                self.root.after(80, lambda target=w: self._v4_enhance_scrollbars_in_tree(target))
+        except Exception:
+            pass
+
+    def _v4_enhance_scrollbars_in_tree(self, root_widget):
+        """Idempotently attach visible Vertical & Horizontal scrollbars to every scrollable Canvas, Treeview, and Text."""
+        if root_widget is None:
+            return
+        try:
+            if not root_widget.winfo_exists():
+                return
+        except Exception:
+            return
+
+        stack = [root_widget]
+        while stack:
+            w = stack.pop()
+            try:
+                if not w.winfo_exists():
+                    continue
+                cls = w.winfo_class()
+                if cls in ("Canvas", "Treeview", "Text") and not getattr(w, "_v4_scroll_enhanced", False):
+                    is_scrollable_canvas = (cls == "Canvas") and (len(w.winfo_children()) > 0 or bool(w.cget("yscrollcommand")) or bool(w.cget("xscrollcommand")))
+                    is_scrollable_other = cls in ("Treeview", "Text")
+                    if is_scrollable_canvas or is_scrollable_other:
+                        self._v4_attach_dual_scrollbars(w)
+                        w._v4_scroll_enhanced = True
+                stack.extend(w.winfo_children())
+            except Exception:
+                continue
+
+    def _v4_attach_dual_scrollbars(self, widget):
+        """Attach real, visible Vertical & Horizontal ttk.Scrollbars using pack(before=widget) or grid, replacing invisible 6px custom canvas bars."""
+        parent = widget.master
+        if parent is None:
+            return
+        mgr = widget.winfo_manager()
+        has_h = bool(widget.cget("xscrollcommand"))
+
+        if mgr == "pack":
+            # 1. Detect & replace any thin/invisible custom Canvas fake vertical scrollbar (width <= 18px)
+            real_v_sb = None
+            for sib in list(parent.winfo_children()):
+                if sib is widget:
+                    continue
+                try:
+                    scls = sib.winfo_class()
+                    if scls == "Canvas" and len(sib.winfo_children()) == 0:
+                        cw = int(float(sib.cget("width") or 999))
+                        if cw <= 18:
+                            sib.pack_forget()
+                    elif scls == "TScrollbar":
+                        ori = str(sib.cget("orient"))
+                        if "vert" in ori:
+                            real_v_sb = sib
+                            sib.configure(style="V4.Vertical.TScrollbar")
+                            try:
+                                sib.pack(side=tk.RIGHT, fill=tk.Y, before=widget)
+                            except Exception:
+                                pass
+                        elif "horiz" in ori:
+                            sib.configure(style="V4.Horizontal.TScrollbar")
+                            has_h = True
+                except Exception:
+                    continue
+
+            # 2. Always guarantee a REAL visible Vertical ttk.Scrollbar packed BEFORE widget
+            if real_v_sb is None:
+                vsb = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview, style="V4.Vertical.TScrollbar")
+                widget.configure(yscrollcommand=vsb.set)
+                try:
+                    vsb.pack(side=tk.RIGHT, fill=tk.Y, before=widget)
+                except Exception:
+                    vsb.pack(side=tk.RIGHT, fill=tk.Y)
+                widget._v4_vscroll = vsb
+
+            # 3. Always guarantee a REAL visible Horizontal ttk.Scrollbar packed BEFORE widget
+            if not has_h:
+                hsb = ttk.Scrollbar(parent, orient=tk.HORIZONTAL, command=widget.xview, style="V4.Horizontal.TScrollbar")
+                widget.configure(xscrollcommand=hsb.set)
+                try:
+                    hsb.pack(side=tk.BOTTOM, fill=tk.X, before=widget)
+                except Exception:
+                    hsb.pack(side=tk.BOTTOM, fill=tk.X)
+                widget._v4_hscroll = hsb
+
+        elif mgr == "grid":
+            has_v = bool(widget.cget("yscrollcommand"))
+            info = widget.grid_info()
+            r = int(info.get("row", 0))
+            c = int(info.get("column", 0))
+            rs = int(info.get("rowspan", 1))
+            cs = int(info.get("columnspan", 1))
+            if not has_v:
+                vsb = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview, style="V4.Vertical.TScrollbar")
+                widget.configure(yscrollcommand=vsb.set)
+                vsb.grid(row=r, column=c + cs, rowspan=rs, sticky="ns")
+                widget._v4_vscroll = vsb
+            if not has_h:
+                hsb = ttk.Scrollbar(parent, orient=tk.HORIZONTAL, command=widget.xview, style="V4.Horizontal.TScrollbar")
+                widget.configure(xscrollcommand=hsb.set)
+                hsb.grid(row=r + rs, column=c, columnspan=cs, sticky="ew")
+                widget._v4_hscroll = hsb
+
+        # For scrollable Canvas containers, keep scrollregion synced in both X and Y axes
+        if widget.winfo_class() == "Canvas":
+            def _sync_bbox(_e=None, cv=widget):
+                try:
+                    if not cv.winfo_exists():
+                        return
+                    bbox = cv.bbox("all")
+                    if bbox:
+                        # Ensure inner window is at least as wide as canvas OR its natural reqwidth (so H-scroll activates when narrow)
+                        for item_id in cv.find_all():
+                            if cv.type(item_id) == "window":
+                                win_path = cv.itemcget(item_id, "window")
+                                if win_path:
+                                    inner = cv.nametowidget(win_path)
+                                    req_w = inner.winfo_reqwidth()
+                                    cv_w = cv.winfo_width()
+                                    if cv_w > 10:
+                                        cv.itemconfigure(item_id, width=max(cv_w, req_w))
+                        bbox2 = cv.bbox("all")
+                        if bbox2:
+                            cv.configure(scrollregion=bbox2)
+                except Exception:
+                    pass
+
+            widget.bind("<Configure>", _sync_bbox, add="+")
+            for child in widget.winfo_children():
+                child.bind("<Configure>", _sync_bbox, add="+")
+            self.root.after(150, _sync_bbox)
+
+    def _v4_find_hovered_scrollable(self, event, axis="y"):
+        try:
+            w = self.root.winfo_containing(event.x_root, event.y_root)
+            while w is not None:
+                cls = w.winfo_class()
+                if cls in ("Canvas", "Treeview", "Text"):
+                    if axis == "y" and w.cget("yscrollcommand"):
+                        return w
+                    if axis == "x" and w.cget("xscrollcommand"):
+                        return w
+                w = w.master
+        except Exception:
+            pass
+        return None
+
+    def _v4_on_mousewheel(self, event):
+        target = self._v4_find_hovered_scrollable(event, axis="y")
+        if target is not None:
+            try:
+                delta = -1 * int(event.delta / 120) if event.delta else 0
+                if delta != 0:
+                    target.yview_scroll(delta, "units")
+            except Exception:
+                pass
+
+    def _v4_on_shift_mousewheel(self, event):
+        target = self._v4_find_hovered_scrollable(event, axis="x")
+        if target is not None:
+            try:
+                delta = -1 * int(event.delta / 120) if event.delta else 0
+                if delta != 0:
+                    target.xview_scroll(delta, "units")
+            except Exception:
+                pass
+
+    # ========================================================================
+    # V4 DEDICATED THARUN STUDY VAULT UI (Input / Diary / Timetable / Textbooks)
+    # ========================================================================
+    def _v4_open_study_vault_manager(self):
+        from tharun_vault_manager import OFFICIAL_SUBJECTS, TharunVaultManager
+
+        mgr = TharunVaultManager()
+        summary = mgr.scan_and_index_all()
+
+        win = tk.Toplevel(self.root)
+        win.title("Tharun Study Vault — Input, Diary, Timetable & Subject Textbook PDFs")
+        _, _, ww, wh = _v4_get_work_area(self.root)
+        win_w = min(1120, max(820, int(ww * 0.78)))
+        win_h = min(740, max(560, int(wh * 0.80)))
+        win.geometry(f"{win_w}x{win_h}")
+        win.configure(bg="#0b111e")
+        win.bind("<Escape>", lambda _e: win.destroy())
+
+        # Header
+        hdr = tk.Frame(win, bg="#111a2e", padx=16, pady=12, bd=1, relief=tk.SOLID)
+        hdr.pack(fill=tk.X, padx=12, pady=(12, 8))
+        tk.Label(
+            hdr,
+            text="🗄️ THARUN'S DEDICATED STUDY VAULT (QUESTION FRAMING REFERENCE HUB)",
+            font=("Segoe UI", 12, "bold"),
+            bg="#111a2e",
+            fg="#fbbf24",
+        ).pack(anchor="w")
+        lbl_root = tk.Label(
+            hdr,
+            text=f"Vault Location: {summary['vault_root']}  •  Uploaded Textbook PDFs automatically ground Exam Studio questions!",
+            font=("Segoe UI", 9),
+            bg="#111a2e",
+            fg="#94a3b8",
+        )
+        lbl_root.pack(anchor="w", pady=(3, 0))
+
+        # Upload & Action Controls Bar
+        ctrl = tk.Frame(win, bg="#0b111e", padx=12, pady=6)
+        ctrl.pack(fill=tk.X)
+
+        tk.Label(ctrl, text="Subject:", font=("Segoe UI", 9, "bold"), bg="#0b111e", fg="#f8fafc").pack(side=tk.LEFT, padx=(0, 6))
+        subj_var = tk.StringVar(value="Mathematics")
+        subj_cb = ttk.Combobox(ctrl, textvariable=subj_var, values=[s[0] for s in OFFICIAL_SUBJECTS], state="readonly", width=18)
+        subj_cb.pack(side=tk.LEFT, padx=(0, 10))
+
+        lbl_stats = tk.Label(win, text="", font=("Segoe UI", 9, "bold"), bg="#0b111e", fg="#38bdf8", anchor="w", padx=14)
+        lbl_stats.pack(fill=tk.X, pady=(2, 6))
+
+        # Treeview Table (with V+H scrollbars)
+        tbl_frame = tk.Frame(win, bg="#0b111e")
+        tbl_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 12))
+
+        cols = ("category", "subject", "name", "size_kb", "ref_chars", "status")
+        tree = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=16)
+        tree.heading("category", text="Vault Folder")
+        tree.heading("subject", text="Subject")
+        tree.heading("name", text="File Name")
+        tree.heading("size_kb", text="Size")
+        tree.heading("ref_chars", text="Extracted Text")
+        tree.heading("status", text="Question Framing Status")
+        tree.column("category", width=130, anchor="w")
+        tree.column("subject", width=140, anchor="w")
+        tree.column("name", width=310, anchor="w")
+        tree.column("size_kb", width=80, anchor="e")
+        tree.column("ref_chars", width=110, anchor="e")
+        tree.column("status", width=210, anchor="w")
+        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        path_lookup = {}
+
+        def _refresh():
+            s = mgr.scan_and_index_all()
+            c = s["counts"]
+            lbl_stats.configure(
+                text=f"📥 Input: {c['input']}   |   📖 Diary: {c['diary']}   |   🗓️ Timetable: {c['timetable']}   |   📚 Textbooks: {c['textbooks']}   |   Total Files: {s['total_files']}"
+            )
+            tree.delete(*tree.get_children())
+            path_lookup.clear()
+            for rec in s["files"]:
+                chars = int(rec.get("extracted_chars", 0))
+                status = "✅ Grounded for Exams" if chars > 40 else ("📄 Stored in Vault" if rec.get("category") != "textbooks" else "📷 Scanned / Image PDF")
+                kb = f"{max(1, int(rec.get('size', 0) / 1024))} KB"
+                iid = tree.insert(
+                    "",
+                    tk.END,
+                    values=(
+                        rec.get("category", "").upper(),
+                        rec.get("subject") or "—",
+                        rec.get("name", ""),
+                        kb,
+                        f"{chars:,} chars" if chars else "—",
+                        status,
+                    ),
+                )
+                path_lookup[iid] = rec.get("abs_path", "")
+
+        def _upload(category):
+            ftypes = (
+                [("Textbook PDF / Docs", "*.pdf *.docx *.txt"), ("All Files", "*.*")]
+                if category == "textbooks"
+                else [("Supported Files", "*.pdf *.jpg *.jpeg *.png *.docx *.txt *.json"), ("All Files", "*.*")]
+            )
+            paths = filedialog.askopenfilenames(parent=win, title=f"Select file(s) for {category.upper()} Vault", filetypes=ftypes)
+            if not paths:
+                return
+            added = 0
+            for p in paths:
+                try:
+                    mgr.add_file(category=category, src_path=p, subject=subj_var.get() if category == "textbooks" else None)
+                    added += 1
+                except Exception as exc:
+                    messagebox.showerror("Vault Upload Error", str(exc), parent=win)
+            _refresh()
+            if added:
+                messagebox.showinfo("Vault Updated", f"Added & indexed {added} file(s) into THARUN_VAULT ({category.upper()}).", parent=win)
+
+        tk.Button(ctrl, text="📚 + Textbook PDF", font=("Segoe UI", 9, "bold"), bg="#f59e0b", fg="#0b111e", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("textbooks")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="📖 + Diary", font=("Segoe UI", 9, "bold"), bg="#10b981", fg="#0b111e", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("diary")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="🗓️ + Timetable", font=("Segoe UI", 9, "bold"), bg="#38bdf8", fg="#0b111e", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("timetable")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="📥 + Input", font=("Segoe UI", 9, "bold"), bg="#334155", fg="#f8fafc", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("input")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="🔄 Scan & Index", font=("Segoe UI", 9, "bold"), bg="#1e293b", fg="#f8fafc", padx=9, pady=4, bd=1, relief=tk.SOLID, cursor="hand2", command=_refresh).pack(side=tk.RIGHT, padx=3)
+        tk.Button(ctrl, text="📂 Open Folder", font=("Segoe UI", 9, "bold"), bg="#1e293b", fg="#fbbf24", padx=9, pady=4, bd=1, relief=tk.SOLID, cursor="hand2", command=lambda: os.startfile(str(mgr.root))).pack(side=tk.RIGHT, padx=3)
+
+        def _on_double_click(_e):
+            sel = tree.selection()
+            if sel and sel[0] in path_lookup and os.path.exists(path_lookup[sel[0]]):
+                os.startfile(path_lookup[sel[0]])
+
+        tree.bind("<Double-1>", _on_double_click)
+        _refresh()
+        self._v4_enhance_scrollbars_in_tree(win)
 
     def get_pre_exam_roadmap_for_duration(self, duration_days=None):
         dur = duration_days if duration_days is not None else getattr(self, "pre_exam_duration_days", 21)
@@ -2965,10 +3760,94 @@ class DesktopApp:
         )
         self.lbl_subtitle.pack(anchor="w", pady=(2, 0))
 
-        # Right Controls: Month Pill + Will of Fire Streak Box with 7 Progress Dots
+        # Right Controls: Month Pill + Will of Fire Streak Box + V4 Compact Utility Pills (Undo / Zen / Logs)
         header_right = tk.Frame(self.header_frame, bg="#0b111e")
         header_right.pack(side=tk.RIGHT)
         self.header_right = header_right
+
+        # V4 Compact Utility Strip (Undo, Zen Focus Mode, Plain-English Logs)
+        v4_util_bar = tk.Frame(header_right, bg="#0b111e")
+        v4_util_bar.pack(side=tk.RIGHT, padx=(8, 0))
+        self.btn_v4_zen = tk.Button(
+            v4_util_bar,
+            text="⛶ Zen",
+            font=("Segoe UI", 9, "bold"),
+            bg="#f59e0b",
+            fg="#0b111e",
+            activebackground="#fb923c",
+            activeforeground="#0b111e",
+            padx=9,
+            pady=4,
+            bd=0,
+            cursor="hand2",
+            command=self._v4_toggle_zen_mode,
+        )
+        self.btn_v4_zen.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_logs = tk.Button(
+            v4_util_bar,
+            text="🛡️ Logs",
+            font=("Segoe UI", 9, "bold"),
+            bg="#131c2e",
+            fg="#94a3b8",
+            activebackground="#1e293b",
+            activeforeground="#f8fafc",
+            padx=8,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            cursor="hand2",
+            command=self._v4_open_logs_folder,
+        )
+        self.btn_v4_logs.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_fit = tk.Button(
+            v4_util_bar,
+            text="🖥 Auto",
+            font=("Segoe UI", 9, "bold"),
+            bg="#131c2e",
+            fg="#38bdf8",
+            activebackground="#1e293b",
+            activeforeground="#f8fafc",
+            padx=8,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            cursor="hand2",
+            command=self._v4_show_display_fit_menu,
+        )
+        self.btn_v4_fit.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_vault = tk.Button(
+            v4_util_bar,
+            text="🗄️ Vault",
+            font=("Segoe UI", 9, "bold"),
+            bg="#0c2d48",
+            fg="#38bdf8",
+            activebackground="#0284c7",
+            activeforeground="#ffffff",
+            padx=9,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            cursor="hand2",
+            command=self._v4_open_study_vault_manager,
+        )
+        self.btn_v4_vault.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_undo = tk.Button(
+            v4_util_bar,
+            text="↶ Undo",
+            font=("Segoe UI", 9, "bold"),
+            bg="#131c2e",
+            fg="#64748b",
+            activebackground="#1e293b",
+            activeforeground="#f8fafc",
+            padx=8,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            state=tk.DISABLED,
+            cursor="hand2",
+            command=self._v4_undo_action,
+        )
+        self.btn_v4_undo.pack(side=tk.RIGHT, padx=(4, 0))
 
         current_month_name = datetime.now().strftime("%B")
         self.header_heatmap_frame = tk.Frame(header_right, bg="#0b111e")
@@ -3124,6 +4003,8 @@ class DesktopApp:
         else:
             self.lbl_shinobi_icon.configure(text=meta["icon"], font=("Segoe UI", 22))
         self.lbl_shinobi_icon.pack(side=tk.LEFT, padx=(0, 14))
+        self.lbl_shinobi_icon.configure(cursor="hand2")
+        self.lbl_shinobi_icon.bind("<Button-1>", lambda _e: self._v4_play_character_matched_quote())
 
         self.shinobi_text_box = tk.Frame(self.shinobi_banner_frame, bg="#0c1322")
         self.shinobi_text_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
