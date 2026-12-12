@@ -53,6 +53,7 @@ a = Analysis(
         'host_exam_ui',
         'shinobi_ui',
         'schedule_engine',
+        'tharun_vault_manager',
         'winocr'
     ],
     excludes=[],

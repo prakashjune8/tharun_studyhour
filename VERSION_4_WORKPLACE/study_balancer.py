@@ -3317,6 +3317,139 @@ class DesktopApp:
             except Exception:
                 pass
 
+    # ========================================================================
+    # V4 DEDICATED THARUN STUDY VAULT UI (Input / Diary / Timetable / Textbooks)
+    # ========================================================================
+    def _v4_open_study_vault_manager(self):
+        from tharun_vault_manager import OFFICIAL_SUBJECTS, TharunVaultManager
+
+        mgr = TharunVaultManager()
+        summary = mgr.scan_and_index_all()
+
+        win = tk.Toplevel(self.root)
+        win.title("Tharun Study Vault — Input, Diary, Timetable & Subject Textbook PDFs")
+        _, _, ww, wh = _v4_get_work_area(self.root)
+        win_w = min(1120, max(820, int(ww * 0.78)))
+        win_h = min(740, max(560, int(wh * 0.80)))
+        win.geometry(f"{win_w}x{win_h}")
+        win.configure(bg="#0b111e")
+        win.bind("<Escape>", lambda _e: win.destroy())
+
+        # Header
+        hdr = tk.Frame(win, bg="#111a2e", padx=16, pady=12, bd=1, relief=tk.SOLID)
+        hdr.pack(fill=tk.X, padx=12, pady=(12, 8))
+        tk.Label(
+            hdr,
+            text="🗄️ THARUN'S DEDICATED STUDY VAULT (QUESTION FRAMING REFERENCE HUB)",
+            font=("Segoe UI", 12, "bold"),
+            bg="#111a2e",
+            fg="#fbbf24",
+        ).pack(anchor="w")
+        lbl_root = tk.Label(
+            hdr,
+            text=f"Vault Location: {summary['vault_root']}  •  Uploaded Textbook PDFs automatically ground Exam Studio questions!",
+            font=("Segoe UI", 9),
+            bg="#111a2e",
+            fg="#94a3b8",
+        )
+        lbl_root.pack(anchor="w", pady=(3, 0))
+
+        # Upload & Action Controls Bar
+        ctrl = tk.Frame(win, bg="#0b111e", padx=12, pady=6)
+        ctrl.pack(fill=tk.X)
+
+        tk.Label(ctrl, text="Subject:", font=("Segoe UI", 9, "bold"), bg="#0b111e", fg="#f8fafc").pack(side=tk.LEFT, padx=(0, 6))
+        subj_var = tk.StringVar(value="Mathematics")
+        subj_cb = ttk.Combobox(ctrl, textvariable=subj_var, values=[s[0] for s in OFFICIAL_SUBJECTS], state="readonly", width=18)
+        subj_cb.pack(side=tk.LEFT, padx=(0, 10))
+
+        lbl_stats = tk.Label(win, text="", font=("Segoe UI", 9, "bold"), bg="#0b111e", fg="#38bdf8", anchor="w", padx=14)
+        lbl_stats.pack(fill=tk.X, pady=(2, 6))
+
+        # Treeview Table (with V+H scrollbars)
+        tbl_frame = tk.Frame(win, bg="#0b111e")
+        tbl_frame.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 12))
+
+        cols = ("category", "subject", "name", "size_kb", "ref_chars", "status")
+        tree = ttk.Treeview(tbl_frame, columns=cols, show="headings", height=16)
+        tree.heading("category", text="Vault Folder")
+        tree.heading("subject", text="Subject")
+        tree.heading("name", text="File Name")
+        tree.heading("size_kb", text="Size")
+        tree.heading("ref_chars", text="Extracted Text")
+        tree.heading("status", text="Question Framing Status")
+        tree.column("category", width=130, anchor="w")
+        tree.column("subject", width=140, anchor="w")
+        tree.column("name", width=310, anchor="w")
+        tree.column("size_kb", width=80, anchor="e")
+        tree.column("ref_chars", width=110, anchor="e")
+        tree.column("status", width=210, anchor="w")
+        tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        path_lookup = {}
+
+        def _refresh():
+            s = mgr.scan_and_index_all()
+            c = s["counts"]
+            lbl_stats.configure(
+                text=f"📥 Input: {c['input']}   |   📖 Diary: {c['diary']}   |   🗓️ Timetable: {c['timetable']}   |   📚 Textbooks: {c['textbooks']}   |   Total Files: {s['total_files']}"
+            )
+            tree.delete(*tree.get_children())
+            path_lookup.clear()
+            for rec in s["files"]:
+                chars = int(rec.get("extracted_chars", 0))
+                status = "✅ Grounded for Exams" if chars > 40 else ("📄 Stored in Vault" if rec.get("category") != "textbooks" else "📷 Scanned / Image PDF")
+                kb = f"{max(1, int(rec.get('size', 0) / 1024))} KB"
+                iid = tree.insert(
+                    "",
+                    tk.END,
+                    values=(
+                        rec.get("category", "").upper(),
+                        rec.get("subject") or "—",
+                        rec.get("name", ""),
+                        kb,
+                        f"{chars:,} chars" if chars else "—",
+                        status,
+                    ),
+                )
+                path_lookup[iid] = rec.get("abs_path", "")
+
+        def _upload(category):
+            ftypes = (
+                [("Textbook PDF / Docs", "*.pdf *.docx *.txt"), ("All Files", "*.*")]
+                if category == "textbooks"
+                else [("Supported Files", "*.pdf *.jpg *.jpeg *.png *.docx *.txt *.json"), ("All Files", "*.*")]
+            )
+            paths = filedialog.askopenfilenames(parent=win, title=f"Select file(s) for {category.upper()} Vault", filetypes=ftypes)
+            if not paths:
+                return
+            added = 0
+            for p in paths:
+                try:
+                    mgr.add_file(category=category, src_path=p, subject=subj_var.get() if category == "textbooks" else None)
+                    added += 1
+                except Exception as exc:
+                    messagebox.showerror("Vault Upload Error", str(exc), parent=win)
+            _refresh()
+            if added:
+                messagebox.showinfo("Vault Updated", f"Added & indexed {added} file(s) into THARUN_VAULT ({category.upper()}).", parent=win)
+
+        tk.Button(ctrl, text="📚 + Textbook PDF", font=("Segoe UI", 9, "bold"), bg="#f59e0b", fg="#0b111e", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("textbooks")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="📖 + Diary", font=("Segoe UI", 9, "bold"), bg="#10b981", fg="#0b111e", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("diary")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="🗓️ + Timetable", font=("Segoe UI", 9, "bold"), bg="#38bdf8", fg="#0b111e", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("timetable")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="📥 + Input", font=("Segoe UI", 9, "bold"), bg="#334155", fg="#f8fafc", padx=10, pady=4, bd=0, cursor="hand2", command=lambda: _upload("input")).pack(side=tk.LEFT, padx=3)
+        tk.Button(ctrl, text="🔄 Scan & Index", font=("Segoe UI", 9, "bold"), bg="#1e293b", fg="#f8fafc", padx=9, pady=4, bd=1, relief=tk.SOLID, cursor="hand2", command=_refresh).pack(side=tk.RIGHT, padx=3)
+        tk.Button(ctrl, text="📂 Open Folder", font=("Segoe UI", 9, "bold"), bg="#1e293b", fg="#fbbf24", padx=9, pady=4, bd=1, relief=tk.SOLID, cursor="hand2", command=lambda: os.startfile(str(mgr.root))).pack(side=tk.RIGHT, padx=3)
+
+        def _on_double_click(_e):
+            sel = tree.selection()
+            if sel and sel[0] in path_lookup and os.path.exists(path_lookup[sel[0]]):
+                os.startfile(path_lookup[sel[0]])
+
+        tree.bind("<Double-1>", _on_double_click)
+        _refresh()
+        self._v4_enhance_scrollbars_in_tree(win)
+
     def get_pre_exam_roadmap_for_duration(self, duration_days=None):
         dur = duration_days if duration_days is not None else getattr(self, "pre_exam_duration_days", 21)
         return build_dynamic_pre_exam_roadmap(dur, getattr(self, "portions_data", None))
@@ -3665,6 +3798,22 @@ class DesktopApp:
             command=self._v4_show_display_fit_menu,
         )
         self.btn_v4_fit.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_vault = tk.Button(
+            v4_util_bar,
+            text="🗄️ Vault",
+            font=("Segoe UI", 9, "bold"),
+            bg="#0c2d48",
+            fg="#38bdf8",
+            activebackground="#0284c7",
+            activeforeground="#ffffff",
+            padx=9,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            cursor="hand2",
+            command=self._v4_open_study_vault_manager,
+        )
+        self.btn_v4_vault.pack(side=tk.RIGHT, padx=(4, 0))
         self.btn_v4_undo = tk.Button(
             v4_util_bar,
             text="↶ Undo",
