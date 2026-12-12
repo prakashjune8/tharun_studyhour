@@ -87,6 +87,35 @@ def _v4_atomic_json_save(filepath, payload):
         json.dump(payload, f, indent=2, ensure_ascii=False)
     os.replace(tmp, filepath)
 
+def _v4_enable_dpi_awareness():
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes as _ct
+        try:
+            _ct.windll.shcore.SetProcessDpiAwareness(1)
+        except Exception:
+            _ct.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+def _v4_get_work_area(root):
+    """Return usable screen work area (left, top, width, height) excluding Windows taskbar."""
+    if sys.platform == "win32":
+        try:
+            import ctypes as _ct
+            class _RECT(_ct.Structure):
+                _fields_ = [("left", _ct.c_long), ("top", _ct.c_long), ("right", _ct.c_long), ("bottom", _ct.c_long)]
+            rect = _RECT()
+            if _ct.windll.user32.SystemParametersInfoW(48, 0, _ct.byref(rect), 0):
+                w = max(800, rect.right - rect.left)
+                h = max(600, rect.bottom - rect.top)
+                return rect.left, rect.top, w, h
+        except Exception:
+            pass
+    return 0, 0, max(800, root.winfo_screenwidth()), max(600, root.winfo_screenheight() - 48)
+
+_v4_enable_dpi_awareness()
 _v4_install_crash_hooks()
 
 import re
@@ -2511,15 +2540,18 @@ class DesktopApp:
     def __init__(self, root):
         self.root = root
         self.root.title("ScholasticPulse V4 (Test Subject) - Tharun's Habit & Time Management Architect (Class 8)")
-        self.root.geometry("1440x920")
-        self.root.minsize(1280, 850)
-        # V4 Global Skills: Crash Hook + Zen Mode + Transactional Undo/Redo
+        # V4 Global Skills: Crash Hook + Resolution Adaptation + Zen Mode + Transactional Undo/Redo
         self.root.report_callback_exception = self._v4_tk_exception_handler
         self._v4_zen_mode = False
         self._v4_undo_stack = []
         self._v4_redo_stack = []
         self._v4_restoring_snapshot = False
         self._v4_last_saved_sig = None
+        self.display_scale_mode = "auto"
+        self._v4_active_breakpoint = None
+        self._v4_resize_after_id = None
+        self._v4_base_tk_scaling = float(self.root.tk.call("tk", "scaling"))
+        self._v4_fit_window_to_resolution()
 
         # Apply Windows 11 Immersive Dark Mode to Native Window Title Bar
         if sys.platform == "win32":
@@ -2583,6 +2615,8 @@ class DesktopApp:
         self.setup_ui()
         self.apply_theme()
         self._v4_bind_global_shortcuts()
+        self._v4_apply_display_scale_mode(self.display_scale_mode, save=False)
+        self.root.bind("<Configure>", self._v4_on_window_configure)
         self.save_data()
         # Capture clean initial baseline after startup save so Undo starts at depth 0
         self._v4_undo_stack.clear()
@@ -2686,6 +2720,7 @@ class DesktopApp:
                     self.pre_exam_duration_days = data.get("pre_exam_duration_days", 21)
                     self.selected_exam_subject = data.get("selected_exam_subject", "Mathematics")
                     self.schedule_start_time = data.get("schedule_start_time", "19:00")
+                    self.display_scale_mode = data.get("display_scale_mode", "auto")
                     self.sound_preset = data.get("sound_preset", "naruto_all")
                     if self.sound_preset == "naruto_voice" or self.sound_preset not in SOUND_PRESET_DISPLAY:
                         self.sound_preset = "naruto_all"
@@ -2744,6 +2779,7 @@ class DesktopApp:
                 "pre_exam_duration_days": getattr(self, "pre_exam_duration_days", 21),
                 "selected_exam_subject": self.selected_exam_subject,
                 "schedule_start_time": self.schedule_start_time,
+                "display_scale_mode": getattr(self, "display_scale_mode", "auto"),
                 "sound_preset": getattr(self, "sound_preset_var", tk.StringVar(value=getattr(self, "sound_preset", "naruto_all"))).get() if hasattr(self, "sound_preset_var") else getattr(self, "sound_preset", "naruto_all"),
                 "last_saved": datetime.now().isoformat()
             }
@@ -2950,6 +2986,133 @@ class DesktopApp:
         self.root.bind_all("<Control-Z>", self._v4_undo_action)
         self.root.bind_all("<Control-y>", self._v4_redo_action)
         self.root.bind_all("<Control-Y>", self._v4_redo_action)
+
+    # ========================================================================
+    # V4 GLOBAL SKILL: Resolution-Aware Display Adaptation & Responsive Scaling
+    # ========================================================================
+    def _v4_fit_window_to_resolution(self):
+        left, top, work_w, work_h = _v4_get_work_area(self.root)
+        win_w = min(1560, max(960, int(work_w * 0.95)))
+        win_h = min(980, max(620, int(work_h * 0.93)))
+        win_w = min(win_w, work_w)
+        win_h = min(win_h, work_h)
+        pos_x = left + max(0, (work_w - win_w) // 2)
+        pos_y = top + max(0, (work_h - win_h) // 2)
+        min_w = min(980, max(760, work_w - 40))
+        min_h = min(640, max(540, work_h - 40))
+        self.root.minsize(min_w, min_h)
+        self.root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
+        self._v4_work_area = (work_w, work_h)
+        return win_w, win_h
+
+    def _v4_compute_breakpoint(self, width, height):
+        if width < 1280 or height < 760:
+            return "compact"
+        if width > 1600 and height >= 900:
+            return "large"
+        return "standard"
+
+    def _v4_apply_responsive_layout(self, width=None, height=None, force=False):
+        if width is None or height is None:
+            w = self.root.winfo_width()
+            h = self.root.winfo_height()
+            if w < 200 or h < 200:
+                _, _, work_w, work_h = _v4_get_work_area(self.root)
+                w, h = int(work_w * 0.95), int(work_h * 0.93)
+        else:
+            w, h = width, height
+
+        bp = self._v4_compute_breakpoint(w, h)
+        if not force and bp == self._v4_active_breakpoint:
+            return bp
+        self._v4_active_breakpoint = bp
+
+        presets = {
+            "compact":  {"hdr_h": 68, "deck_h": 140, "portrait": 92,  "title_sz": 11, "sub_sz": 7},
+            "standard": {"hdr_h": 84, "deck_h": 172, "portrait": 115, "title_sz": 13, "sub_sz": 8},
+            "large":    {"hdr_h": 92, "deck_h": 188, "portrait": 126, "title_sz": 14, "sub_sz": 9},
+        }
+        cfg = presets[bp]
+        try:
+            if hasattr(self, "header_outer"):
+                self.header_outer.configure(height=cfg["hdr_h"])
+            if hasattr(self, "deck_container"):
+                self.deck_container.configure(height=cfg["deck_h"])
+            if hasattr(self, "shinobi_banner_frame"):
+                self.shinobi_banner_frame.configure(height=cfg["deck_h"])
+            if hasattr(self, "lbl_title_prefix"):
+                self.lbl_title_prefix.configure(font=("Segoe UI", cfg["title_sz"], "bold"))
+            if hasattr(self, "lbl_title"):
+                self.lbl_title.configure(font=("Segoe UI", cfg["title_sz"], "bold"))
+            if hasattr(self, "lbl_subtitle"):
+                self.lbl_subtitle.configure(font=("Segoe UI", cfg["sub_sz"], "bold"))
+            if hasattr(self, "lbl_shinobi_icon") and hasattr(self, "get_naruto_image"):
+                p_sz = cfg["portrait"]
+                img = self.get_naruto_image(self.current_theme, size=(p_sz, p_sz))
+                if img:
+                    self.lbl_shinobi_icon.configure(image=img)
+                    self.lbl_shinobi_icon.image = img
+        except Exception as exc:
+            _v4_log_diagnostic("Responsive Layout Update", str(exc), "Try Fit Window to Screen from the Fit menu.", exc_info=sys.exc_info(), level="WARNING")
+        return bp
+
+    def _v4_on_window_configure(self, event):
+        if event.widget is not self.root:
+            return
+        if self._v4_resize_after_id is not None:
+            try:
+                self.root.after_cancel(self._v4_resize_after_id)
+            except Exception:
+                pass
+        w, h = event.width, event.height
+        self._v4_resize_after_id = self.root.after(160, lambda: self._v4_apply_responsive_layout(w, h))
+
+    def _v4_apply_display_scale_mode(self, mode="auto", save=True):
+        self.display_scale_mode = mode
+        scale_map = {"auto": 1.0, "compact": 0.90, "standard": 1.0, "comfortable": 1.10, "large": 1.20}
+        factor = scale_map.get(mode, 1.0)
+        try:
+            self.root.tk.call("tk", "scaling", round(self._v4_base_tk_scaling * factor, 3))
+        except Exception:
+            pass
+        if mode == "auto":
+            w, h = self._v4_fit_window_to_resolution()
+            self._v4_apply_responsive_layout(w, h, force=True)
+        else:
+            forced_bp = "compact" if mode == "compact" else ("large" if mode in ("comfortable", "large") else "standard")
+            self._v4_active_breakpoint = None
+            w = 1180 if forced_bp == "compact" else (1720 if forced_bp == "large" else 1400)
+            h = 720 if forced_bp == "compact" else (960 if forced_bp == "large" else 840)
+            self._v4_apply_responsive_layout(w, h, force=True)
+        btn = getattr(self, "btn_v4_fit", None)
+        if btn:
+            lbl_map = {"auto": "🖥 Auto", "compact": "🖥 90%", "standard": "🖥 100%", "comfortable": "🖥 110%", "large": "🖥 120%"}
+            btn.configure(text=lbl_map.get(mode, "🖥 Fit"))
+        if save:
+            self.save_data()
+
+    def _v4_show_display_fit_menu(self):
+        menu = tk.Menu(self.root, tearoff=0, bg="#0f172a", fg="#f8fafc", activebackground="#f59e0b", activeforeground="#0b111e", font=("Segoe UI", 9, "bold"))
+        _, _, ww, wh = _v4_get_work_area(self.root)
+        menu.add_command(label=f"Detected Work Area: {ww} × {wh}", state=tk.DISABLED)
+        menu.add_separator()
+        for key, title in [
+            ("auto", "Auto Fit (Match Screen Resolution)"),
+            ("compact", "Compact (90% — 1280×720 / 1366×768)"),
+            ("standard", "Standard (100% — 1440×900 / 1080p)"),
+            ("comfortable", "Comfortable (110% — Large Text)"),
+            ("large", "Large (120% — QHD / 4K Display)"),
+        ]:
+            prefix = "✓ " if self.display_scale_mode == key else "   "
+            menu.add_command(label=f"{prefix}{title}", command=lambda m=key: self._v4_apply_display_scale_mode(m, save=True))
+        menu.add_separator()
+        menu.add_command(label="⤢ Fit & Center Window Now", command=lambda: self._v4_apply_display_scale_mode("auto", save=True))
+        try:
+            bx = self.btn_v4_fit.winfo_rootx()
+            by = self.btn_v4_fit.winfo_rooty() + self.btn_v4_fit.winfo_height()
+            menu.tk_popup(bx, by)
+        finally:
+            menu.grab_release()
 
     def get_pre_exam_roadmap_for_duration(self, duration_days=None):
         dur = duration_days if duration_days is not None else getattr(self, "pre_exam_duration_days", 21)
@@ -3283,6 +3446,22 @@ class DesktopApp:
             command=self._v4_open_logs_folder,
         )
         self.btn_v4_logs.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_fit = tk.Button(
+            v4_util_bar,
+            text="🖥 Auto",
+            font=("Segoe UI", 9, "bold"),
+            bg="#131c2e",
+            fg="#38bdf8",
+            activebackground="#1e293b",
+            activeforeground="#f8fafc",
+            padx=8,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            cursor="hand2",
+            command=self._v4_show_display_fit_menu,
+        )
+        self.btn_v4_fit.pack(side=tk.RIGHT, padx=(4, 0))
         self.btn_v4_undo = tk.Button(
             v4_util_bar,
             text="↶ Undo",
