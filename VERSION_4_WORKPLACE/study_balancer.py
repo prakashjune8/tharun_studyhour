@@ -3198,16 +3198,51 @@ class DesktopApp:
                 continue
 
     def _v4_attach_dual_scrollbars(self, widget):
-        """Attach missing vertical and horizontal scrollbars safely using pack(before=widget) or grid."""
+        """Attach real, visible Vertical & Horizontal ttk.Scrollbars using pack(before=widget) or grid, replacing invisible 6px custom canvas bars."""
         parent = widget.master
         if parent is None:
             return
         mgr = widget.winfo_manager()
-        has_v = bool(widget.cget("yscrollcommand"))
         has_h = bool(widget.cget("xscrollcommand"))
 
         if mgr == "pack":
-            # Ensure horizontal scrollbar is packed at bottom BEFORE widget so it never clips off-screen
+            # 1. Detect & replace any thin/invisible custom Canvas fake vertical scrollbar (width <= 18px)
+            real_v_sb = None
+            for sib in list(parent.winfo_children()):
+                if sib is widget:
+                    continue
+                try:
+                    scls = sib.winfo_class()
+                    if scls == "Canvas" and len(sib.winfo_children()) == 0:
+                        cw = int(float(sib.cget("width") or 999))
+                        if cw <= 18:
+                            sib.pack_forget()
+                    elif scls == "TScrollbar":
+                        ori = str(sib.cget("orient"))
+                        if "vert" in ori:
+                            real_v_sb = sib
+                            sib.configure(style="V4.Vertical.TScrollbar")
+                            try:
+                                sib.pack(side=tk.RIGHT, fill=tk.Y, before=widget)
+                            except Exception:
+                                pass
+                        elif "horiz" in ori:
+                            sib.configure(style="V4.Horizontal.TScrollbar")
+                            has_h = True
+                except Exception:
+                    continue
+
+            # 2. Always guarantee a REAL visible Vertical ttk.Scrollbar packed BEFORE widget
+            if real_v_sb is None:
+                vsb = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview, style="V4.Vertical.TScrollbar")
+                widget.configure(yscrollcommand=vsb.set)
+                try:
+                    vsb.pack(side=tk.RIGHT, fill=tk.Y, before=widget)
+                except Exception:
+                    vsb.pack(side=tk.RIGHT, fill=tk.Y)
+                widget._v4_vscroll = vsb
+
+            # 3. Always guarantee a REAL visible Horizontal ttk.Scrollbar packed BEFORE widget
             if not has_h:
                 hsb = ttk.Scrollbar(parent, orient=tk.HORIZONTAL, command=widget.xview, style="V4.Horizontal.TScrollbar")
                 widget.configure(xscrollcommand=hsb.set)
@@ -3217,26 +3252,8 @@ class DesktopApp:
                     hsb.pack(side=tk.BOTTOM, fill=tk.X)
                 widget._v4_hscroll = hsb
 
-            # Ensure vertical scrollbar is packed on right BEFORE widget if missing
-            if not has_v:
-                vsb = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview, style="V4.Vertical.TScrollbar")
-                widget.configure(yscrollcommand=vsb.set)
-                try:
-                    vsb.pack(side=tk.RIGHT, fill=tk.Y, before=widget)
-                except Exception:
-                    vsb.pack(side=tk.RIGHT, fill=tk.Y)
-                widget._v4_vscroll = vsb
-
-            # Style any existing sibling ttk.Scrollbar for high visibility
-            for sib in parent.winfo_children():
-                try:
-                    if sib.winfo_class() == "TScrollbar":
-                        ori = str(sib.cget("orient"))
-                        sib.configure(style="V4.Horizontal.TScrollbar" if "horiz" in ori else "V4.Vertical.TScrollbar")
-                except Exception:
-                    pass
-
         elif mgr == "grid":
+            has_v = bool(widget.cget("yscrollcommand"))
             info = widget.grid_info()
             r = int(info.get("row", 0))
             c = int(info.get("column", 0))
