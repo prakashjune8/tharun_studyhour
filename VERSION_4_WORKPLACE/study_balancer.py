@@ -2616,6 +2616,7 @@ class DesktopApp:
         self.apply_theme()
         self._v4_bind_global_shortcuts()
         self._v4_apply_display_scale_mode(self.display_scale_mode, save=False)
+        self._v4_install_universal_scrollbars()
         self.root.bind("<Configure>", self._v4_on_window_configure)
         self.save_data()
         # Capture clean initial baseline after startup save so Undo starts at depth 0
@@ -3113,6 +3114,208 @@ class DesktopApp:
             menu.tk_popup(bx, by)
         finally:
             menu.grab_release()
+
+    # ========================================================================
+    # V4 UNIVERSAL DUAL-AXIS SCROLLBARS (Vertical + Horizontal Everywhere)
+    # ========================================================================
+    def _v4_install_universal_scrollbars(self):
+        """Style high-contrast scrollbars, enhance every scrollable widget with V+H bars, and enable Wheel/Shift+Wheel."""
+        try:
+            style = ttk.Style(self.root)
+            style.configure(
+                "V4.Vertical.TScrollbar",
+                troughcolor="#0f172a",
+                background="#475569",
+                bordercolor="#1e293b",
+                arrowcolor="#f8fafc",
+                gripcount=0,
+                width=13,
+            )
+            style.map(
+                "V4.Vertical.TScrollbar",
+                background=[("active", "#f59e0b"), ("pressed", "#fb923c")],
+            )
+            style.configure(
+                "V4.Horizontal.TScrollbar",
+                troughcolor="#0f172a",
+                background="#475569",
+                bordercolor="#1e293b",
+                arrowcolor="#f8fafc",
+                gripcount=0,
+                width=13,
+            )
+            style.map(
+                "V4.Horizontal.TScrollbar",
+                background=[("active", "#f59e0b"), ("pressed", "#fb923c")],
+            )
+        except Exception:
+            pass
+
+        self._v4_enhance_scrollbars_in_tree(self.root)
+
+        # Re-scan automatically whenever user switches Notebook tabs or opens subviews/dialogs
+        if hasattr(self, "notebook"):
+            self.notebook.bind("<<NotebookTabChanged>>", lambda _e: self.root.after(120, lambda: self._v4_enhance_scrollbars_in_tree(self.root)), add="+")
+        self.root.bind_all("<Map>", self._v4_on_map_enhance_scrollbars, add="+")
+
+        # Global smooth MouseWheel (vertical) + Shift+MouseWheel (horizontal) targeting hovered scrollable widget
+        self.root.bind_all("<MouseWheel>", self._v4_on_mousewheel, add="+")
+        self.root.bind_all("<Shift-MouseWheel>", self._v4_on_shift_mousewheel, add="+")
+
+    def _v4_on_map_enhance_scrollbars(self, event):
+        try:
+            w = event.widget
+            if w.winfo_class() in ("Canvas", "Treeview", "Text", "Toplevel"):
+                self.root.after(80, lambda target=w: self._v4_enhance_scrollbars_in_tree(target))
+        except Exception:
+            pass
+
+    def _v4_enhance_scrollbars_in_tree(self, root_widget):
+        """Idempotently attach visible Vertical & Horizontal scrollbars to every scrollable Canvas, Treeview, and Text."""
+        if root_widget is None:
+            return
+        try:
+            if not root_widget.winfo_exists():
+                return
+        except Exception:
+            return
+
+        stack = [root_widget]
+        while stack:
+            w = stack.pop()
+            try:
+                if not w.winfo_exists():
+                    continue
+                cls = w.winfo_class()
+                if cls in ("Canvas", "Treeview", "Text") and not getattr(w, "_v4_scroll_enhanced", False):
+                    is_scrollable_canvas = (cls == "Canvas") and (len(w.winfo_children()) > 0 or bool(w.cget("yscrollcommand")) or bool(w.cget("xscrollcommand")))
+                    is_scrollable_other = cls in ("Treeview", "Text")
+                    if is_scrollable_canvas or is_scrollable_other:
+                        self._v4_attach_dual_scrollbars(w)
+                        w._v4_scroll_enhanced = True
+                stack.extend(w.winfo_children())
+            except Exception:
+                continue
+
+    def _v4_attach_dual_scrollbars(self, widget):
+        """Attach missing vertical and horizontal scrollbars safely using pack(before=widget) or grid."""
+        parent = widget.master
+        if parent is None:
+            return
+        mgr = widget.winfo_manager()
+        has_v = bool(widget.cget("yscrollcommand"))
+        has_h = bool(widget.cget("xscrollcommand"))
+
+        if mgr == "pack":
+            # Ensure horizontal scrollbar is packed at bottom BEFORE widget so it never clips off-screen
+            if not has_h:
+                hsb = ttk.Scrollbar(parent, orient=tk.HORIZONTAL, command=widget.xview, style="V4.Horizontal.TScrollbar")
+                widget.configure(xscrollcommand=hsb.set)
+                try:
+                    hsb.pack(side=tk.BOTTOM, fill=tk.X, before=widget)
+                except Exception:
+                    hsb.pack(side=tk.BOTTOM, fill=tk.X)
+                widget._v4_hscroll = hsb
+
+            # Ensure vertical scrollbar is packed on right BEFORE widget if missing
+            if not has_v:
+                vsb = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview, style="V4.Vertical.TScrollbar")
+                widget.configure(yscrollcommand=vsb.set)
+                try:
+                    vsb.pack(side=tk.RIGHT, fill=tk.Y, before=widget)
+                except Exception:
+                    vsb.pack(side=tk.RIGHT, fill=tk.Y)
+                widget._v4_vscroll = vsb
+
+            # Style any existing sibling ttk.Scrollbar for high visibility
+            for sib in parent.winfo_children():
+                try:
+                    if sib.winfo_class() == "TScrollbar":
+                        ori = str(sib.cget("orient"))
+                        sib.configure(style="V4.Horizontal.TScrollbar" if "horiz" in ori else "V4.Vertical.TScrollbar")
+                except Exception:
+                    pass
+
+        elif mgr == "grid":
+            info = widget.grid_info()
+            r = int(info.get("row", 0))
+            c = int(info.get("column", 0))
+            rs = int(info.get("rowspan", 1))
+            cs = int(info.get("columnspan", 1))
+            if not has_v:
+                vsb = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=widget.yview, style="V4.Vertical.TScrollbar")
+                widget.configure(yscrollcommand=vsb.set)
+                vsb.grid(row=r, column=c + cs, rowspan=rs, sticky="ns")
+                widget._v4_vscroll = vsb
+            if not has_h:
+                hsb = ttk.Scrollbar(parent, orient=tk.HORIZONTAL, command=widget.xview, style="V4.Horizontal.TScrollbar")
+                widget.configure(xscrollcommand=hsb.set)
+                hsb.grid(row=r + rs, column=c, columnspan=cs, sticky="ew")
+                widget._v4_hscroll = hsb
+
+        # For scrollable Canvas containers, keep scrollregion synced in both X and Y axes
+        if widget.winfo_class() == "Canvas":
+            def _sync_bbox(_e=None, cv=widget):
+                try:
+                    if not cv.winfo_exists():
+                        return
+                    bbox = cv.bbox("all")
+                    if bbox:
+                        # Ensure inner window is at least as wide as canvas OR its natural reqwidth (so H-scroll activates when narrow)
+                        for item_id in cv.find_all():
+                            if cv.type(item_id) == "window":
+                                win_path = cv.itemcget(item_id, "window")
+                                if win_path:
+                                    inner = cv.nametowidget(win_path)
+                                    req_w = inner.winfo_reqwidth()
+                                    cv_w = cv.winfo_width()
+                                    if cv_w > 10:
+                                        cv.itemconfigure(item_id, width=max(cv_w, req_w))
+                        bbox2 = cv.bbox("all")
+                        if bbox2:
+                            cv.configure(scrollregion=bbox2)
+                except Exception:
+                    pass
+
+            widget.bind("<Configure>", _sync_bbox, add="+")
+            for child in widget.winfo_children():
+                child.bind("<Configure>", _sync_bbox, add="+")
+            self.root.after(150, _sync_bbox)
+
+    def _v4_find_hovered_scrollable(self, event, axis="y"):
+        try:
+            w = self.root.winfo_containing(event.x_root, event.y_root)
+            while w is not None:
+                cls = w.winfo_class()
+                if cls in ("Canvas", "Treeview", "Text"):
+                    if axis == "y" and w.cget("yscrollcommand"):
+                        return w
+                    if axis == "x" and w.cget("xscrollcommand"):
+                        return w
+                w = w.master
+        except Exception:
+            pass
+        return None
+
+    def _v4_on_mousewheel(self, event):
+        target = self._v4_find_hovered_scrollable(event, axis="y")
+        if target is not None:
+            try:
+                delta = -1 * int(event.delta / 120) if event.delta else 0
+                if delta != 0:
+                    target.yview_scroll(delta, "units")
+            except Exception:
+                pass
+
+    def _v4_on_shift_mousewheel(self, event):
+        target = self._v4_find_hovered_scrollable(event, axis="x")
+        if target is not None:
+            try:
+                delta = -1 * int(event.delta / 120) if event.delta else 0
+                if delta != 0:
+                    target.xview_scroll(delta, "units")
+            except Exception:
+                pass
 
     def get_pre_exam_roadmap_for_duration(self, duration_days=None):
         dur = duration_days if duration_days is not None else getattr(self, "pre_exam_duration_days", 21)
