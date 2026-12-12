@@ -44,6 +44,7 @@ export const state = {
 
   undoDepth: 0,
   redoDepth: 0,
+  autoSync: null,
 };
 
 export function getActiveTheme() {

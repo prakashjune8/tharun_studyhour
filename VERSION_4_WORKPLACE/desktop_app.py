@@ -164,6 +164,10 @@ def main() -> None:
     )
     api.attach_window(window)
 
+    # 3-Point Low-RAM Auto-Updation Lifecycle (On Open, Every 3 Hours, On Close)
+    window.events.loaded += lambda: api.auto_updater.start_on_open()
+    window.events.closing += lambda: api.auto_updater.stop_on_close()
+
     try:
         webview.start(debug=False)
     finally:

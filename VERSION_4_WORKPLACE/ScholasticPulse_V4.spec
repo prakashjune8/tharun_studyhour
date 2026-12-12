@@ -22,6 +22,7 @@ a = Analysis(
         'clr',
         'pythonnet',
         'crash_diagnostics',
+        'auto_updater',
         'api_bridge',
         'schedule_engine',
         'diary_importer',

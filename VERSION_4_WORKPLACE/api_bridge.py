@@ -17,6 +17,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from auto_updater import AutoUpdationManager
 from crash_diagnostics import (
     get_assets_dir,
     get_engines_dir,
@@ -220,6 +221,20 @@ class ScholasticPulseAPI:
         self.exam_vault_dir: Path = self._resolve_exam_vault_dir()
         self._undo_stack: List[Dict[str, Any]] = []
         self._redo_stack: List[Dict[str, Any]] = []
+        self.auto_updater = AutoUpdationManager(
+            data_dir=self.data_dir,
+            on_sync_complete=self._notify_frontend_sync,
+        )
+
+    def _notify_frontend_sync(self, status: Dict[str, Any]) -> None:
+        """Push a lightweight JS refresh event to the PyWebView window when auto-sync completes."""
+        if self._window is None:
+            return
+        try:
+            payload = json.dumps(status, ensure_ascii=False)
+            self._window.evaluate_js(f"window.__onScholasticAutoSync && window.__onScholasticAutoSync({payload});")
+        except Exception:
+            pass
 
     def attach_window(self, window) -> None:
         self._window = window
@@ -268,6 +283,7 @@ class ScholasticPulseAPI:
                 "label": prev["label"],
                 "undo_depth": len(self._undo_stack),
                 "redo_depth": len(self._redo_stack),
+                "auto_sync": self.auto_updater.last_status,
             }
 
         return _safe_wrap("undo_last_action", _do)
@@ -290,6 +306,7 @@ class ScholasticPulseAPI:
                 "label": nxt["label"],
                 "undo_depth": len(self._undo_stack),
                 "redo_depth": len(self._redo_stack),
+                "auto_sync": self.auto_updater.last_status,
             }
 
         return _safe_wrap("redo_last_action", _do)
@@ -349,6 +366,7 @@ class ScholasticPulseAPI:
                 "audio_quotes": audio_manifest[:31],
                 "undo_depth": len(self._undo_stack),
                 "redo_depth": len(self._redo_stack),
+                "auto_sync": self.auto_updater.last_status,
             }
 
         return _safe_wrap("get_bootstrap_state", _do)
@@ -910,3 +928,12 @@ class ScholasticPulseAPI:
             return {"resized": True, "geometry": geo}
 
         return _safe_wrap("fit_window_to_screen", _do)
+
+    def trigger_auto_sync(self) -> Dict[str, Any]:
+        return _safe_wrap("trigger_auto_sync", self.auto_updater.run_sync, "manual")
+
+    def get_auto_sync_status(self) -> Dict[str, Any]:
+        return _safe_wrap("get_auto_sync_status", lambda: self.auto_updater.last_status)
+
+    def check_github_updates(self) -> Dict[str, Any]:
+        return _safe_wrap("check_github_updates", self.auto_updater.check_github_updates)
