@@ -54,6 +54,7 @@ a = Analysis(
         'shinobi_ui',
         'schedule_engine',
         'tharun_vault_manager',
+        'api_key_safety_valve',
         'winocr'
     ],
     excludes=[],

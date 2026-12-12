@@ -39,15 +39,19 @@ def _v4_log_diagnostic(what_failed, reason, what_to_check, exc_info=None, level=
     import traceback as _tb
     from datetime import datetime as _dt
     try:
+        try:
+            from api_key_safety_valve import redact_secrets as _redact
+        except Exception:
+            _redact = lambda s: str(s)
         log_path = os.path.join(_v4_get_logs_dir(), f"scholasticpulse_v4_{_dt.now().strftime('%Y-%m-%d')}.log")
         ts = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
         with open(log_path, "a", encoding="utf-8") as f:
             f.write("=" * 74 + "\n")
-            f.write(f"[{ts}] [{level}] {what_failed}\n")
-            f.write(f"Why it happened : {reason}\n")
-            f.write(f"What to check   : {what_to_check}\n")
+            f.write(f"[{ts}] [{level}] {_redact(what_failed)}\n")
+            f.write(f"Why it happened : {_redact(reason)}\n")
+            f.write(f"What to check   : {_redact(what_to_check)}\n")
             if exc_info:
-                f.write("".join(_tb.format_exception(*exc_info)))
+                f.write(_redact("".join(_tb.format_exception(*exc_info))))
             f.write("=" * 74 + "\n\n")
         return log_path
     except Exception:

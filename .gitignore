@@ -23,3 +23,22 @@ Desktop.ini
 temp_*
 scratch/
 
+# =====================================================================
+# API KEY SAFETY VALVE — NEVER COMMIT SECRETS, KEYS, OR ENV CONFIGS
+# =====================================================================
+.env
+.env.*
+*.env
+*.dpapi
+*.key
+*.pem
+*api_key*.json
+*api_key*.txt
+*secret*.json
+*secret*.txt
+*credentials*.json
+exam_config.json
+**/exam_config.json
+THARUN_VAULT/
+
+
