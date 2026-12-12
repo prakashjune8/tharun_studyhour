@@ -129,7 +129,10 @@ class AutoUpdationManager:
                 pending = [
                     p
                     for p in sorted(self.inbox_dir.iterdir())
-                    if p.is_file() and p.suffix.lower() in SUPPORTED_DIARY_EXTS and not p.name.startswith("~")
+                    if p.is_file()
+                    and p.suffix.lower() in SUPPORTED_DIARY_EXTS
+                    and not p.name.startswith("~")
+                    and not p.name.lower().startswith("readme")
                 ]
                 if pending:
                     from diary_importer import UniversalDiaryImporter
