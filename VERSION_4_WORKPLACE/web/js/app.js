@@ -108,13 +108,6 @@ function updateHeader() {
     undoBtn.title = depth > 0 ? `Undo last change (${depth} available, Ctrl+Z)` : "Nothing to undo";
   }
 
-  const syncBtn = document.getElementById("btn-sync-badge");
-  if (syncBtn && state.autoSync) {
-    const t = state.autoSync.last_sync_time;
-    syncBtn.textContent = t ? `🟢 ${t}` : "🟢 Auto";
-    syncBtn.title = `${state.autoSync.summary || "Auto-Updation Active"} (On Open • Every 3h • On Close). Click to sync now.`;
-  }
-
   renderCalendarPopover();
   renderToolsPopover();
 }
@@ -247,27 +240,6 @@ function renderToolsPopover() {
     </div>
 
     <div class="tools-section">
-      <div class="tools-label">Display Scale &amp; Frame Fit</div>
-      <div class="tools-row">
-        ${[90, 100, 110, 120]
-          .map(
-            (pct) =>
-              `<button class="btn btn-sm ${(Number(state.routine?.ui_scale_pct || 100) === pct) ? "btn-primary" : ""} btn-set-scale" data-scale="${pct}">${pct}%</button>`
-          )
-          .join("")}
-        <button class="btn btn-sm" id="tool-fit-screen" title="Resize & center window cleanly inside display frame">🖥 Fit</button>
-      </div>
-    </div>
-
-    <div class="tools-section">
-      <div class="tools-label">Auto-Updation (Open • 3h • Close)</div>
-      <div class="tools-row">
-        <button class="btn btn-sm btn-ok" id="tool-sync-now">🔄 Sync Now</button>
-        <button class="btn btn-sm" id="tool-check-update">☁ Check Updates</button>
-      </div>
-    </div>
-
-    <div class="tools-section">
       <div class="tools-label">History &amp; Diagnostics</div>
       <div class="tools-row">
         <button class="btn btn-sm" id="tool-undo">↶ Undo (Ctrl+Z)</button>
@@ -289,45 +261,6 @@ function renderToolsPopover() {
 
   pop.querySelector("#tool-rotate-theme")?.addEventListener("click", rotateTheme);
   pop.querySelector("#tool-play-voice")?.addEventListener("click", playVoiceQuote);
-  pop.querySelectorAll(".btn-set-scale").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const pct = Number(btn.dataset.scale || 100);
-      document.documentElement.style.zoom = `${pct}%`;
-      if (state.routine) state.routine.ui_scale_pct = pct;
-      try {
-        await callApi("save_routine_settings", { ui_scale_pct: pct });
-      } catch {
-        // Non-fatal
-      }
-      renderToolsPopover();
-      showToast(`Display scale set to ${pct}%`, "ok");
-    });
-  });
-  pop.querySelector("#tool-fit-screen")?.addEventListener("click", async () => {
-    try {
-      const res = await callApi("fit_window_to_screen");
-      closeAllPopovers();
-      if (res.resized) {
-        showToast(`Fitted window (${res.geometry.width}×${res.geometry.height}) cleanly inside display frame!`, "ok");
-      }
-    } catch (err) {
-      showToast(err.message, "err");
-    }
-  });
-  pop.querySelector("#tool-sync-now")?.addEventListener("click", handleManualSync);
-  pop.querySelector("#tool-check-update")?.addEventListener("click", async () => {
-    try {
-      const res = await callApi("check_github_updates");
-      closeAllPopovers();
-      if (res.online) {
-        showToast(`Latest GitHub main: ${res.latest_commit} (${res.latest_date}) — ${res.latest_message}`, "ok");
-      } else {
-        showToast(res.message || "Offline mode active.", "info");
-      }
-    } catch (err) {
-      showToast(err.message, "err");
-    }
-  });
   pop.querySelector("#tool-undo")?.addEventListener("click", handleUndo);
   pop.querySelector("#tool-redo")?.addEventListener("click", handleRedo);
   pop.querySelector("#tool-open-logs")?.addEventListener("click", () => {
@@ -337,31 +270,6 @@ function renderToolsPopover() {
     renderWorkspace();
   });
 }
-
-async function handleManualSync() {
-  try {
-    const status = await callApi("trigger_auto_sync");
-    state.autoSync = status;
-    closeAllPopovers();
-    if ((status.ingested_files || []).length || status.monthly_audit_auto_submitted) {
-      await bootstrapApp(false);
-    } else {
-      updateHeader();
-    }
-    showToast(status.summary || "Auto-Sync completed.", "ok");
-  } catch (err) {
-    showToast(err.message, "err");
-  }
-}
-
-window.__onScholasticAutoSync = async (status) => {
-  state.autoSync = status;
-  updateHeader();
-  if ((status.ingested_files || []).length || status.monthly_audit_auto_submitted) {
-    await bootstrapApp(false);
-    showToast(status.summary, "ok");
-  }
-};
 
 async function handleUndo() {
   try {
@@ -440,12 +348,9 @@ async function bootstrapApp(autoRotateTheme = true) {
     state.selectedLanguage = data.routine?.selected_language || "English (Language)";
     state.undoDepth = data.undo_depth || 0;
     state.redoDepth = data.redo_depth || 0;
-    state.autoSync = data.auto_sync || null;
 
     const savedIdx = Number(data.routine?.last_naruto_theme_index ?? 0);
     state.themeIndex = autoRotateTheme && state.themes.length ? (savedIdx + 1) % state.themes.length : savedIdx;
-    const savedScale = Number(data.routine?.ui_scale_pct || 100);
-    document.documentElement.style.zoom = `${savedScale}%`;
     applyThemeTokens();
     updateHeader();
     renderWorkspace();
@@ -486,7 +391,6 @@ function wireGlobalChrome() {
     }
   });
 
-  document.getElementById("btn-sync-badge")?.addEventListener("click", handleManualSync);
   document.getElementById("btn-undo")?.addEventListener("click", handleUndo);
   document.getElementById("btn-zen-toggle")?.addEventListener("click", () => {
     closeAllPopovers();

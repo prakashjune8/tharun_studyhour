@@ -79,59 +79,6 @@ def _start_local_server(web_dir: Path, assets_dir: Path) -> tuple[http.server.Th
     return server, port
 
 
-def _compute_screen_fit_geometry() -> dict:
-    """
-    Query the active Windows monitor's usable work area (excluding taskbar)
-    and DPI scale factor so the window always fits cleanly inside the display frame
-    at any resolution (1280x720, 1366x768, 1600x900, 1920x1080, 4K, 100%-175% DPI).
-    """
-    default_geo = {"width": 1280, "height": 760, "x": 60, "y": 30, "min_w": 900, "min_h": 580, "work_w": 1366, "work_h": 728, "scale_pct": 100}
-    if os.name != "nt":
-        return default_geo
-    try:
-        import ctypes
-        from ctypes import wintypes
-
-        try:
-            ctypes.windll.shcore.SetProcessDpiAwareness(2)
-        except Exception:
-            pass
-
-        user32 = ctypes.windll.user32
-        dpi = user32.GetDpiForSystem() if hasattr(user32, "GetDpiForSystem") else 96
-        scale = max(1.0, dpi / 96.0)
-        rect = wintypes.RECT()
-        if not user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(rect), 0):  # SPI_GETWORKAREA
-            return default_geo
-
-        work_w = max(800, int((rect.right - rect.left) / scale))
-        work_h = max(560, int((rect.bottom - rect.top) / scale))
-
-        # Keep comfortable margin inside usable work area (never touches taskbar)
-        win_w = min(1440, max(920, int(work_w * 0.94)))
-        win_h = min(860, max(600, int(work_h * 0.92)))
-        win_w = min(win_w, work_w - 16)
-        win_h = min(win_h, work_h - 16)
-
-        x = int(rect.left / scale) + max(0, (work_w - win_w) // 2)
-        y = int(rect.top / scale) + max(0, (work_h - win_h) // 2)
-        min_w = min(900, win_w)
-        min_h = min(560, win_h)
-        return {
-            "width": win_w,
-            "height": win_h,
-            "x": x,
-            "y": y,
-            "min_w": min_w,
-            "min_h": min_h,
-            "work_w": work_w,
-            "work_h": work_h,
-            "scale_pct": int(round(scale * 100)),
-        }
-    except Exception:
-        return default_geo
-
-
 def main() -> None:
     web_dir = _get_web_dir()
     assets_dir = get_assets_dir()
@@ -146,7 +93,6 @@ def main() -> None:
 
     server, port = _start_local_server(web_dir, assets_dir)
     api = ScholasticPulseAPI()
-    geo = _compute_screen_fit_geometry()
 
     import webview
 
@@ -154,19 +100,13 @@ def main() -> None:
         title="ScholasticPulse V4 — Tharun's Shinobi Habit & Exam Architect (Class 8)",
         url=f"http://127.0.0.1:{port}/index.html",
         js_api=api,
-        width=geo["width"],
-        height=geo["height"],
-        x=geo["x"],
-        y=geo["y"],
-        min_size=(geo["min_w"], geo["min_h"]),
+        width=1340,
+        height=850,
+        min_size=(1024, 680),
         background_color="#0b1120",
         text_select=True,
     )
     api.attach_window(window)
-
-    # 3-Point Low-RAM Auto-Updation Lifecycle (On Open, Every 3 Hours, On Close)
-    window.events.loaded += lambda: api.auto_updater.start_on_open()
-    window.events.closing += lambda: api.auto_updater.stop_on_close()
 
     try:
         webview.start(debug=False)
