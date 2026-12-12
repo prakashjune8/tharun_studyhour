@@ -625,3 +625,75 @@ button:disabled {
   max-height: 130px;
   overflow-y: auto;
 }
+
+/* ============================================================================
+   RESOLUTION-ADAPTIVE VIEWPORT RULES (1280x720, 1366x768, 1600x900, 1080p, 4K)
+   Guarantees zero horizontal clipping and clear readability inside any frame
+   ============================================================================ */
+.app-shell,
+.workspace {
+  overflow-x: hidden;
+}
+
+@media (max-width: 1220px) {
+  .topbar {
+    padding: 4px 8px;
+    gap: 5px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .nav-tab {
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+  .workspace {
+    padding: 12px 14px 22px;
+  }
+  .hero-banner {
+    padding: 10px 12px;
+    gap: 12px;
+  }
+  .hero-portrait-wrap {
+    width: 96px;
+    height: 96px;
+  }
+  .hero-details {
+    min-height: 96px;
+  }
+}
+
+@media (max-width: 1020px) {
+  .streak-pill {
+    display: none;
+  }
+  .slot-time {
+    width: 90px;
+    font-size: 11px;
+  }
+}
+
+@media (max-height: 780px) {
+  .workspace {
+    padding: 10px 14px 18px;
+  }
+  .hero-banner {
+    margin-bottom: 10px;
+    padding: 10px 12px;
+  }
+  .timer-ring-box {
+    padding: 16px 14px;
+  }
+  .timer-svg-wrap {
+    width: 210px;
+    height: 210px;
+    margin: 6px 0 12px;
+  }
+  .timer-svg-wrap svg {
+    width: 210px;
+    height: 210px;
+  }
+  .timer-digits {
+    font-size: 42px;
+  }
+}

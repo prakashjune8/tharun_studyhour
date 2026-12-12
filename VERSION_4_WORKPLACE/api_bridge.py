@@ -897,3 +897,16 @@ class ScholasticPulseAPI:
             return {"opened": str(d)}
 
         return _safe_wrap("open_logs_folder", _do)
+
+    def fit_window_to_screen(self) -> Dict[str, Any]:
+        def _do():
+            if self._window is None:
+                return {"resized": False}
+            from desktop_app import _compute_screen_fit_geometry
+
+            geo = _compute_screen_fit_geometry()
+            self._window.resize(geo["width"], geo["height"])
+            self._window.move(geo["x"], geo["y"])
+            return {"resized": True, "geometry": geo}
+
+        return _safe_wrap("fit_window_to_screen", _do)
