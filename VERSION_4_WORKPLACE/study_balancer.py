@@ -3476,6 +3476,132 @@ class DesktopApp:
         _refresh()
         self._v4_enhance_scrollbars_in_tree(win)
 
+    def _v4_open_api_key_safety_valve_modal(self):
+        from api_key_safety_valve import clear_api_key, get_api_key, get_secret_vault_path, save_api_key
+
+        win = tk.Toplevel(self.root)
+        win.title("🔐 API Key Safety Valve — Windows DPAPI Encrypted Local Vault")
+        win.geometry("620x340")
+        win.configure(bg="#0b111e")
+        win.resizable(False, False)
+        win.bind("<Escape>", lambda _e: win.destroy())
+
+        hdr = tk.Frame(win, bg="#111a2e", padx=16, pady=12, bd=1, relief=tk.SOLID)
+        hdr.pack(fill=tk.X, padx=14, pady=(14, 10))
+        tk.Label(
+            hdr,
+            text="🔐 API KEY SAFETY VALVE (WINDOWS DPAPI ENCRYPTED)",
+            font=("Segoe UI", 11, "bold"),
+            bg="#111a2e",
+            fg="#34d399",
+        ).pack(anchor="w")
+        tk.Label(
+            hdr,
+            text=f"Encrypted outside Git at: {get_secret_vault_path()}",
+            font=("Segoe UI", 8),
+            bg="#111a2e",
+            fg="#94a3b8",
+        ).pack(anchor="w", pady=(3, 0))
+
+        body = tk.Frame(win, bg="#0b111e", padx=16, pady=6)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        lbl_status = tk.Label(body, text="", font=("Segoe UI", 9, "bold"), bg="#0b111e", fg="#fbbf24", anchor="w")
+        lbl_status.pack(fill=tk.X, pady=(0, 8))
+
+        def _refresh_status():
+            cur = get_api_key("gemini")
+            if cur:
+                masked = f"{cur[:6]}••••••••{cur[-4:]}" if len(cur) > 12 else "••••••••"
+                lbl_status.configure(text=f"Status: ✅ ENCRYPTED & PROTECTED ({masked}) — Invisible to GitHub & 3rd Parties", fg="#34d399")
+            else:
+                lbl_status.configure(text="Status: 🔓 Not configured (Offline Exam Engine remains 100% active)", fg="#fbbf24")
+
+        tk.Label(
+            body,
+            text="Enter Gemini API Key (masked — encrypted immediately with Windows DPAPI):",
+            font=("Segoe UI", 9),
+            bg="#0b111e",
+            fg="#cbd5e1",
+        ).pack(anchor="w", pady=(2, 4))
+
+        key_var = tk.StringVar(value="")
+        ent_row = tk.Frame(body, bg="#0b111e")
+        ent_row.pack(fill=tk.X, pady=(0, 12))
+        entry = tk.Entry(
+            ent_row,
+            textvariable=key_var,
+            show="•",
+            font=("Consolas", 11),
+            bg="#131c2e",
+            fg="#f8fafc",
+            insertbackground="#f8fafc",
+            bd=1,
+            relief=tk.SOLID,
+        )
+        entry.pack(side=tk.LEFT, fill=tk.X, expand=True, ipady=5)
+
+        show_state = {"visible": False}
+
+        def _toggle_show():
+            show_state["visible"] = not show_state["visible"]
+            entry.configure(show="" if show_state["visible"] else "•")
+            btn_eye.configure(text="🙈 Hide" if show_state["visible"] else "👁 Show")
+
+        btn_eye = tk.Button(ent_row, text="👁 Show", font=("Segoe UI", 8, "bold"), bg="#1e293b", fg="#cbd5e1", padx=8, pady=4, bd=0, cursor="hand2", command=_toggle_show)
+        btn_eye.pack(side=tk.RIGHT, padx=(6, 0))
+
+        btn_row = tk.Frame(body, bg="#0b111e")
+        btn_row.pack(fill=tk.X, pady=(4, 8))
+
+        def _save():
+            val = key_var.get().strip()
+            if not val:
+                messagebox.showwarning("Empty Key", "Please paste your Gemini API key before saving.", parent=win)
+                return
+            save_api_key(val, "gemini")
+            key_var.set("")
+            _refresh_status()
+            messagebox.showinfo(
+                "Saved Securely",
+                "Your API key has been encrypted using Windows DPAPI outside the Git folder.\nGitHub and third-party tools cannot access it.",
+                parent=win,
+            )
+
+        def _test():
+            try:
+                from exam_ground_truth_v3 import GeminiGateway
+                res = GeminiGateway.test_connection()
+                if res.get("success"):
+                    messagebox.showinfo("Connection Verified", f"✅ Connected to {res.get('model')}\n\n{res.get('message')}", parent=win)
+                else:
+                    messagebox.showwarning("Connection Check", f"{res.get('message')}", parent=win)
+            except Exception as exc:
+                messagebox.showerror("Connection Error", str(exc), parent=win)
+
+        def _clear():
+            if messagebox.askyesno("Clear API Key", "Remove your stored API key from the encrypted local vault?", parent=win):
+                clear_api_key("gemini")
+                key_var.set("")
+                _refresh_status()
+
+        tk.Button(btn_row, text="🔐 Save Encrypted", font=("Segoe UI", 9, "bold"), bg="#10b981", fg="#0b111e", padx=12, pady=6, bd=0, cursor="hand2", command=_save).pack(side=tk.LEFT, padx=(0, 8))
+        tk.Button(btn_row, text="⚡ Test Connection", font=("Segoe UI", 9, "bold"), bg="#38bdf8", fg="#0b111e", padx=12, pady=6, bd=0, cursor="hand2", command=_test).pack(side=tk.LEFT, padx=(0, 8))
+        tk.Button(btn_row, text="🗑 Clear Key", font=("Segoe UI", 9, "bold"), bg="#7f1d1d", fg="#fecaca", padx=10, pady=6, bd=0, cursor="hand2", command=_clear).pack(side=tk.LEFT)
+        tk.Button(btn_row, text="Close", font=("Segoe UI", 9), bg="#1e293b", fg="#cbd5e1", padx=12, pady=6, bd=0, cursor="hand2", command=win.destroy).pack(side=tk.RIGHT)
+
+        tk.Label(
+            body,
+            text="Protected by: (1) Windows DPAPI Hardware Encryption • (2) Outside-Git Vault • (3) Git pre-commit Blocker • (4) Crash-Log Redaction",
+            font=("Segoe UI", 8),
+            bg="#0b111e",
+            fg="#64748b",
+            wraplength=580,
+            justify=tk.LEFT,
+        ).pack(anchor="w", pady=(10, 0))
+
+        _refresh_status()
+
     def get_pre_exam_roadmap_for_duration(self, duration_days=None):
         dur = duration_days if duration_days is not None else getattr(self, "pre_exam_duration_days", 21)
         return build_dynamic_pre_exam_roadmap(dur, getattr(self, "portions_data", None))
@@ -3840,6 +3966,22 @@ class DesktopApp:
             command=self._v4_open_study_vault_manager,
         )
         self.btn_v4_vault.pack(side=tk.RIGHT, padx=(4, 0))
+        self.btn_v4_apikey = tk.Button(
+            v4_util_bar,
+            text="🔐 API Key",
+            font=("Segoe UI", 9, "bold"),
+            bg="#132a1e",
+            fg="#34d399",
+            activebackground="#10b981",
+            activeforeground="#0b111e",
+            padx=8,
+            pady=4,
+            bd=1,
+            relief=tk.SOLID,
+            cursor="hand2",
+            command=self._v4_open_api_key_safety_valve_modal,
+        )
+        self.btn_v4_apikey.pack(side=tk.RIGHT, padx=(4, 0))
         self.btn_v4_undo = tk.Button(
             v4_util_bar,
             text="↶ Undo",
