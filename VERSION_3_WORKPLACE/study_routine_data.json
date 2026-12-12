@@ -66,9 +66,9 @@
   ],
   "theme": "leaf_village",
   "last_naruto_theme_index": 5,
-  "tharun_level": 3,
+  "tharun_level": 1,
   "selected_language": "English (Language)",
-  "habit_streak": 5,
+  "habit_streak": 4,
   "study_history": {
     "2026-10-08": {
       "total_minutes": 60,
@@ -192,23 +192,6 @@
           ]
         }
       ]
-    },
-    "2026-12-12": {
-      "total_minutes": 45,
-      "completed_slots": 1,
-      "feynman_notes": [
-        {
-          "time": "06:49 PM",
-          "subject": "Mathematics",
-          "slot_title": "Maths Sprint (15m)",
-          "duration_mins": 45,
-          "mastery": "100%",
-          "notes": "Completed focused study sprint.",
-          "tags": [
-            "[Focused Sprint]"
-          ]
-        }
-      ]
     }
   },
   "best_streak": 4,
@@ -220,6 +203,5 @@
   "selected_exam_subject": "Mathematics",
   "schedule_start_time": "19:00",
   "sound_preset": "char_naruto",
-  "last_saved": "2026-10-19T18:47:02.312349",
-  "ui_scale_pct": 100
+  "last_saved": "2026-10-19T18:47:02.312349"
 }

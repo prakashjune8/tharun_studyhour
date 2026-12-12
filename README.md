@@ -85,6 +85,7 @@ Whenever a file in any of these formats is uploaded:
 | [`tharun_diary_format.json`](file:///d:/THARUN%20PROJECT/tharun_diary_format.json) | Master Senthil Public School diary homework format JSON file. |
 | [`study_routine_data.json`](file:///d:/THARUN%20PROJECT/study_routine_data.json) | Persistent configuration (subjects, gravity ratings, active level, habit streak). |
 | [`study_balancer.py`](file:///d:/THARUN%20PROJECT/study_balancer.py) | Full Python Desktop source code with Diary Engine, Cascading Time Balancer, and Audit Tab. |
+| [`index.html`](file:///d:/THARUN%20PROJECT/index.html) | Standalone single-file offline Web App with full feature parity and Web Audio bells. |
 | [`CREATE_DESKTOP_APP.bat`](file:///d:/THARUN%20PROJECT/CREATE_DESKTOP_APP.bat) | 1-Click script to recompile `.exe` and place shortcut. |
 | [`LAUNCH_APP.bat`](file:///d:/THARUN%20PROJECT/LAUNCH_APP.bat) | 1-Click launcher script. |
 

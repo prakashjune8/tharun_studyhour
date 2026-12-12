@@ -21,54 +21,6 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = _SafeStream()
 
-def _install_desktop_crash_logger():
-    """Write plain-English crash logs to persistent logs/ strictly outside _MEIPASS."""
-    import traceback as _tb
-    from datetime import datetime as _dt
-
-    def _log_dir():
-        base = os.path.dirname(os.path.abspath(sys.executable)) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
-        d = os.path.join(base, "logs")
-        try:
-            os.makedirs(d, exist_ok=True)
-            return d
-        except OSError:
-            fb = os.path.join(os.path.expanduser("~"), "ScholasticPulse_Logs")
-            os.makedirs(fb, exist_ok=True)
-            return fb
-
-    def _write_crash(title, exc_type, exc_val, exc_tb):
-        try:
-            ts = _dt.now().strftime("%Y-%m-%d %H:%M:%S")
-            log_path = os.path.join(_log_dir(), f"scholasticpulse_desktop_{_dt.now().strftime('%Y-%m-%d')}.log")
-            with open(log_path, "a", encoding="utf-8") as f:
-                f.write("=" * 72 + "\n")
-                f.write(f"[{ts}] [ERROR] {title}\n")
-                f.write(f"Why it happened : {exc_val}\n")
-                f.write("What to check   : Restart ScholasticPulse. Your study JSON records are preserved.\n")
-                f.write("".join(_tb.format_exception(exc_type, exc_val, exc_tb)) + "\n")
-        except Exception:
-            pass
-
-    _orig_hook = sys.excepthook
-    def _sys_hook(exc_type, exc_val, exc_tb):
-        _write_crash("Unhandled Desktop App Error", exc_type, exc_val, exc_tb)
-        if _orig_hook:
-            try:
-                _orig_hook(exc_type, exc_val, exc_tb)
-            except Exception:
-                pass
-    sys.excepthook = _sys_hook
-
-    if hasattr(sys, "threading") or True:
-        import threading as _th
-        if hasattr(_th, "excepthook"):
-            def _th_hook(args):
-                _write_crash(f"Background Thread Error ({getattr(args.thread, 'name', 'worker')})", args.exc_type, args.exc_value, args.exc_traceback)
-            _th.excepthook = _th_hook
-
-_install_desktop_crash_logger()
-
 import re
 import json
 import math
@@ -14208,7 +14160,7 @@ H. ✍️ CLASS 8 ANSWER STRUCTURING & PRESENTATION FRAMEWORK (THE P-E-E-D PROTO
             total_tests = 7
 
             # 1. Core Source Files
-            req_files = ["study_balancer.py", "diary_importer.py", "exam_portion_parser.py", "README.md"]
+            req_files = ["study_balancer.py", "index.html", "diary_importer.py", "exam_portion_parser.py", "README.md"]
             files_ok = all(os.path.exists(os.path.join(base_dir, f)) for f in req_files)
             if files_ok: tests_passed += 1
 
