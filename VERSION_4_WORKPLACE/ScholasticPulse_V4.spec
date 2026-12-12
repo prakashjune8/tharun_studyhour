@@ -60,6 +60,7 @@ exe = EXE(
     a.datas,
     [],
     name='ScholasticPulse_V4',
+    icon=os.path.join(v4_dir, 'scholasticpulse_v4.ico'),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

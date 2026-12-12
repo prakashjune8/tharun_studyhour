@@ -29,12 +29,26 @@ function toggleZenMode(forceVal) {
 function playVoiceQuote() {
   const audio = document.getElementById("shinobi-audio");
   if (!audio) return;
-  const idx = (Math.floor(Math.random() * 24) + 1);
-  const file = `quote_${String(idx).padStart(2, "0")}.mp3`;
-  audio.src = `/assets/naruto_audio/${file}`;
-  audio.play().catch(() => {
-    showToast("Audio cue ready (click once to enable sound).", "info");
-  });
+  const activeChar = (getActiveTheme().character || "").toLowerCase();
+  const list = Array.isArray(state.audioQuotes) ? state.audioQuotes : [];
+  let matches = list.filter((q) => (q.character || "").toLowerCase().includes(activeChar.split(" ")[0] || ""));
+  if (!matches.length) matches = list;
+
+  if (matches.length) {
+    const picked = matches[Math.floor(Math.random() * matches.length)];
+    const file = picked.file || "quote_01.mp3";
+    audio.src = `/assets/naruto_audio/${file}`;
+    audio.play().catch(() => {
+      showToast("Audio cue ready (click once to enable sound).", "info");
+    });
+    const text = (picked.quote || "").slice(0, 110);
+    showToast(`🔊 ${picked.character || "Shinobi"}: "${text}${picked.quote?.length > 110 ? "..." : ""}"`, "ok");
+    return;
+  }
+
+  const idx = Math.floor(Math.random() * 24) + 1;
+  audio.src = `/assets/naruto_audio/quote_${String(idx).padStart(2, "0")}.mp3`;
+  audio.play().catch(() => showToast("Audio cue ready.", "info"));
 }
 
 async function rotateTheme() {
@@ -85,6 +99,14 @@ function updateHeader() {
   document.querySelectorAll(".nav-tab").forEach((tab) => {
     tab.classList.toggle("active", tab.dataset.view === state.view);
   });
+
+  const undoBtn = document.getElementById("btn-undo");
+  if (undoBtn) {
+    const depth = Number(state.undoDepth || 0);
+    undoBtn.disabled = depth <= 0;
+    undoBtn.textContent = depth > 0 ? `↶ Undo (${depth})` : "↶ Undo";
+    undoBtn.title = depth > 0 ? `Undo last change (${depth} available, Ctrl+Z)` : "Nothing to undo";
+  }
 
   renderCalendarPopover();
   renderToolsPopover();
@@ -153,7 +175,29 @@ function renderCalendarPopover() {
     <button class="btn btn-primary" id="btn-pop-submit-month" style="width:100%;">
       🏅 Submit ${escapeHtml(monthName)} Report to Parent Audit
     </button>
+    <div id="cal-day-detail-box"></div>
   `;
+
+  pop.querySelectorAll(".cal-cell[data-iso]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const iso = btn.dataset.iso;
+      const rec = history[iso];
+      const box = pop.querySelector("#cal-day-detail-box");
+      if (!box) return;
+      if (!rec) {
+        box.innerHTML = `<div class="cal-day-detail"><strong>${escapeHtml(iso)}</strong>: No study sprints logged on this date.</div>`;
+        return;
+      }
+      const notes = (rec.feynman_notes || [])
+        .map((n) => `<div style="margin-top:4px;">• <strong>${escapeHtml(n.subject)}</strong> (${n.duration_mins}m, ${escapeHtml(n.mastery || "")}): ${escapeHtml(n.notes || "")}</div>`)
+        .join("");
+      box.innerHTML = `
+        <div class="cal-day-detail">
+          <strong style="color:var(--accent-2);">${escapeHtml(iso)}</strong> — <span class="mono">${rec.total_minutes || 0}m</span> (${rec.completed_slots || 0} slots)
+          ${notes || "<div style='color:var(--text-muted);margin-top:4px;'>Effort logged.</div>"}
+        </div>`;
+    });
+  });
 
   pop.querySelector("#btn-pop-submit-month")?.addEventListener("click", async () => {
     try {
@@ -359,21 +403,24 @@ function wireGlobalChrome() {
     if (!e.target.closest(".popover-anchor")) closeAllPopovers();
   });
 
-  // Keyboard shortcuts: Esc closes popovers or exits Zen; Ctrl+Z / Ctrl+Y undo/redo
+  // Keyboard shortcuts: Esc closes modals/popovers or exits Zen; Ctrl+Z / Ctrl+Y undo/redo
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
-      if (document.querySelector(".popover-panel.open")) {
+      const modal = document.querySelector(".modal-backdrop");
+      if (modal) {
+        modal.remove();
+      } else if (document.querySelector(".popover-panel.open")) {
         closeAllPopovers();
       } else if (state.zenMode) {
         toggleZenMode(false);
       }
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
-      if (!["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+      if (!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
         e.preventDefault();
         handleUndo();
       }
     } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "y" || (e.shiftKey && e.key.toLowerCase() === "z"))) {
-      if (!["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
+      if (!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
         e.preventDefault();
         handleRedo();
       }

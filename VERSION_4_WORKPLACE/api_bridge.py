@@ -796,6 +796,20 @@ class ScholasticPulseAPI:
 
         return _safe_wrap("generate_exam_paper", _do)
 
+    def get_exam_preview_html(self, exam_id: str) -> Dict[str, Any]:
+        def _do():
+            qp_dir = self.exam_vault_dir / "03_GENERATED_QUESTION_PAPERS"
+            json_path = qp_dir / f"{exam_id}.json"
+            if not json_path.exists():
+                raise FileNotFoundError(f"Question paper JSON not found: {json_path.name}")
+            paper = json.loads(json_path.read_text(encoding="utf-8"))
+            from exam_print_studio_v3 import ExamPrintStudio
+
+            html = ExamPrintStudio.render_question_paper_html(paper)
+            return {"exam_id": exam_id, "title": paper.get("title", exam_id), "html": html}
+
+        return _safe_wrap("get_exam_preview_html", _do)
+
     def evaluate_exam_via_dialog(self, exam_id: str) -> Dict[str, Any]:
         def _do():
             if self._window is None:
@@ -834,6 +848,7 @@ class ScholasticPulseAPI:
                     "id": next_id,
                     "date": datetime.date.today().isoformat(),
                     "subject": entry.get("subject", "Mathematics"),
+                    "error_flag": entry.get("error_flag", "CALCULATION_SLIP"),
                     "category": entry.get("category", "Calculation Slip"),
                     "slip": entry.get("mistake", ""),
                     "mistake": entry.get("mistake", ""),

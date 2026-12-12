@@ -106,6 +106,7 @@ export async function renderExamView(container, callbacks) {
                           <div class="slot-meta mono">${escapeHtml(ex.exam_id)} • ${ex.total_marks}M • ${ex.duration_mins}m</div>
                         </div>
                         <div class="slot-actions">
+                          <button class="btn btn-sm btn-preview-qp" data-id="${escapeHtml(ex.exam_id)}">👁 Preview</button>
                           ${ex.pdf_path ? `<button class="btn btn-sm btn-open-pdf" data-path="${escapeHtml(ex.pdf_path)}">QP PDF</button>` : ""}
                           ${ex.answer_sheet_pdf ? `<button class="btn btn-sm btn-open-pdf" data-path="${escapeHtml(ex.answer_sheet_pdf)}">Booklet</button>` : ""}
                         </div>
@@ -157,7 +158,11 @@ export async function renderExamView(container, callbacks) {
                       (er, idx) => `
                       <div class="slot-row ${er.resolved ? "done" : ""}">
                         <div class="slot-info">
-                          <div class="slot-title">${escapeHtml(er.subject || "General")} • ${escapeHtml(er.category || "Mistake")} ${er.trap_word ? `<span style="color:var(--accent-2);font-weight:600;">(${escapeHtml(er.trap_word)})</span>` : ""}</div>
+                          <div class="slot-title">
+                            ${escapeHtml(er.subject || "General")} • ${escapeHtml(er.category || "Mistake")}
+                            ${er.error_flag ? `<span class="pill pill-warn" style="margin-left:6px;font-size:10px;">${escapeHtml(er.error_flag)}</span>` : ""}
+                            ${er.trap_word ? `<span style="color:var(--accent-2);font-weight:600;">(${escapeHtml(er.trap_word)})</span>` : ""}
+                          </div>
                           <div class="slot-meta">${escapeHtml(er.slip || er.mistake || er.description || "")}</div>
                           ${(er.fix || er.correction) ? `<div class="slot-meta" style="color:#34d399;">Fix: ${escapeHtml(er.fix || er.correction)}</div>` : ""}
                         </div>
@@ -181,6 +186,11 @@ export async function renderExamView(container, callbacks) {
               ${["Mathematics", "Tamil", "English", "Hindi", "Physical Science", "Biological Science", "Social Science"]
                 .map((s) => `<option value="${s}">${s}</option>`)
                 .join("")}
+            </select>
+            <select class="field" id="eb-flag">
+              <option value="CONCEPTUAL_GAP">CONCEPTUAL_GAP — Formula / Theorem recall gap</option>
+              <option value="CALCULATION_SLIP" selected>CALCULATION_SLIP — Arithmetic, sign, or decimal slip</option>
+              <option value="FORMAT_OMISSION">FORMAT_OMISSION — Missing units, rough work, or final box</option>
             </select>
             <input class="field" id="eb-category" placeholder="Category (e.g., Tamil Spelling, Sign Flip, Missing Unit)" />
             <textarea class="field" id="eb-mistake" rows="3" placeholder="What mistake happened?"></textarea>
@@ -239,6 +249,32 @@ export async function renderExamView(container, callbacks) {
     }
   });
 
+  container.querySelectorAll(".btn-preview-qp").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await callApi("get_exam_preview_html", btn.dataset.id);
+        const backdrop = document.createElement("div");
+        backdrop.className = "modal-backdrop";
+        backdrop.innerHTML = `
+          <div class="modal-dialog">
+            <div class="card-header">
+              <div class="card-title">👁 Question Paper Preview — ${escapeHtml(res.title || res.exam_id)}</div>
+              <button class="btn btn-sm" id="btn-close-modal">✕ Close (Esc)</button>
+            </div>
+            <iframe class="modal-iframe" id="qp-preview-frame"></iframe>
+          </div>`;
+        document.body.appendChild(backdrop);
+        backdrop.querySelector("#qp-preview-frame").srcdoc = res.html;
+        backdrop.querySelector("#btn-close-modal").addEventListener("click", () => backdrop.remove());
+        backdrop.addEventListener("click", (e) => {
+          if (e.target === backdrop) backdrop.remove();
+        });
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    });
+  });
+
   container.querySelectorAll(".btn-open-pdf").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
@@ -258,7 +294,30 @@ export async function renderExamView(container, callbacks) {
       showToast(`Evaluated ${examId} successfully!`, "ok");
       const box = container.querySelector("#fb-result-box");
       if (box) {
-        box.innerHTML = `<pre class="log-pre">${escapeHtml(JSON.stringify(res.evaluation, null, 2))}</pre>`;
+        const ev = res.evaluation || {};
+        const scored = ev.total_scored ?? ev.marks_awarded ?? "--";
+        const maxM = ev.total_marks ?? ev.max_marks ?? "--";
+        const method = ev.method_marks ?? ev.step_summary?.method ?? "Checked";
+        const acc = ev.accuracy_marks ?? ev.step_summary?.accuracy ?? "Checked";
+        const form = ev.formulation_marks ?? ev.step_summary?.formulation ?? "Checked";
+        const unit = ev.unit_box_marks ?? ev.step_summary?.units ?? "Checked";
+        box.innerHTML = `
+          <div class="card" style="margin-top:8px;padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:14px;">CBSE 4-Tier Step-Marking Scorecard</strong>
+              <span class="pill pill-ok mono" style="font-size:13px;">Score: ${escapeHtml(scored)} / ${escapeHtml(maxM)}</span>
+            </div>
+            <div class="rubric-grid">
+              <div class="rubric-box"><div class="rubric-val mono">${escapeHtml(method)}</div><div class="rubric-lbl">Method (M)</div></div>
+              <div class="rubric-box"><div class="rubric-val mono">${escapeHtml(acc)}</div><div class="rubric-lbl">Accuracy (A)</div></div>
+              <div class="rubric-box"><div class="rubric-val mono">${escapeHtml(form)}</div><div class="rubric-lbl">Formulation (F)</div></div>
+              <div class="rubric-box"><div class="rubric-val mono">${escapeHtml(unit)}</div><div class="rubric-lbl">Unit Box (U)</div></div>
+            </div>
+            <details style="margin-top:8px;">
+              <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);">View detailed JSON breakdown</summary>
+              <pre class="log-pre" style="margin-top:8px;">${escapeHtml(JSON.stringify(ev, null, 2))}</pre>
+            </details>
+          </div>`;
       }
     } catch (err) {
       showToast(err.message, "err");
@@ -274,6 +333,7 @@ export async function renderExamView(container, callbacks) {
     try {
       const res = await callApi("add_error_bank_entry", {
         subject: container.querySelector("#eb-subject").value,
+        error_flag: container.querySelector("#eb-flag").value,
         category: container.querySelector("#eb-category").value.trim() || "General",
         mistake,
         correction: container.querySelector("#eb-correction").value.trim(),
